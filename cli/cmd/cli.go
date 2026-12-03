@@ -34,6 +34,9 @@ var (
 	// flagDBPath holds the resolved --db-path persistent flag value.
 	flagDBPath string
 
+	// flagInsecureConnection holds the resolved --insecure-connection persistent flag value.
+	flagInsecureConnection bool
+
 	// flagTimeout holds the resolved --timeout persistent flag value. A
 	// non-positive value means "unset"; cliTimeout then falls back to
 	// CQ_TIMEOUT and finally the default.
@@ -48,6 +51,12 @@ func InitFlags(fs *pflag.FlagSet) {
 	fs.StringVar(&flagAddr, "addr", os.Getenv(env.Addr), "Remote API address (env: "+env.Addr+")")
 	fs.StringVar(&flagAPIKey, "api-key", "", "API key for remote authentication (env: "+env.APIKey+")")
 	fs.StringVar(&flagDBPath, "db-path", os.Getenv(env.LocalDBPath), "Local database path (env: "+env.LocalDBPath+")")
+	fs.BoolVar(
+		&flagInsecureConnection,
+		"insecure-connection",
+		false,
+		"Send credentials over plain HTTP to a host on the network (env: "+env.InsecureConnection+")",
+	)
 	fs.DurationVar(
 		&flagTimeout,
 		"timeout",
@@ -113,9 +122,14 @@ func newCLIClient() (*cq.Client, error) {
 		return nil, err
 	}
 
+	nodeCfg, err := newNodeConfig()
+	if err != nil {
+		return nil, err
+	}
+
 	opts := []cq.ClientOption{cq.WithTimeout(timeout)}
-	if flagAddr != "" {
-		opts = append(opts, cq.WithAddr(flagAddr))
+	if nodeCfg.addr.IsValid() {
+		opts = append(opts, cq.WithAddr(nodeCfg.addr.String()))
 	}
 
 	apiKey := flagAPIKey // pragma: allowlist secret
@@ -125,6 +139,11 @@ func newCLIClient() (*cq.Client, error) {
 
 	if apiKey != "" {
 		opts = append(opts, cq.WithAPIKey(apiKey))
+	}
+
+	// The flag only ever allows plain HTTP, so it is passed when present and the SDK default applies otherwise.
+	if flagInsecureConnection {
+		opts = append(opts, cq.WithInsecureConnection(true))
 	}
 
 	if flagDBPath != "" {

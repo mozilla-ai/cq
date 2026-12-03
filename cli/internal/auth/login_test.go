@@ -12,49 +12,33 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/mozilla-ai/cq/sdk/go/node"
+
 	"github.com/mozilla-ai/cq/cli/internal/credstore"
 )
 
-// memStore is an in-memory credstore.Store used to assert what Login
-// persists. The Mutex keeps Save/Load safe against any incidental
-// concurrent access from the test driver.
-type memStore struct {
-	sync.Mutex
-	creds   credstore.Credentials
-	hasData bool
+// testAddr is the node the auth tests sign in to.
+const testAddr = "https://platform.example.com"
+
+// newMemStore returns a credential store held in memory,
+// which exercises the real keying rather than a hand-rolled double.
+func newMemStore() credstore.Store { return credstore.NewInMemoryStore() }
+
+// mustParseAddr returns raw as a node address, failing the test when it is not one.
+func mustParseAddr(t *testing.T, raw string) node.Addr {
+	t.Helper()
+
+	addr, err := node.ParseAddr(raw)
+	require.NoError(t, err)
+
+	return addr
 }
 
-func newMemStore() *memStore { return &memStore{} }
+// testNode returns the node the auth tests sign in to.
+func testNode(t *testing.T) node.Addr {
+	t.Helper()
 
-func (s *memStore) Load() (credstore.Credentials, error) {
-	s.Lock()
-	defer s.Unlock()
-
-	if !s.hasData {
-		return credstore.Credentials{}, credstore.ErrNotFound
-	}
-
-	return s.creds, nil
-}
-
-func (s *memStore) Save(c credstore.Credentials) error {
-	s.Lock()
-	defer s.Unlock()
-
-	s.creds = c
-	s.hasData = true
-
-	return nil
-}
-
-func (s *memStore) Delete() error {
-	s.Lock()
-	defer s.Unlock()
-
-	s.creds = credstore.Credentials{}
-	s.hasData = false
-
-	return nil
+	return mustParseAddr(t, testAddr)
 }
 
 // driveCallback returns an OpenBrowser stub that completes the loopback
@@ -163,6 +147,7 @@ func TestLogin_HappyPath_StoresJWTAndUsername(t *testing.T) {
 		Provider: "github",
 		Client:   client,
 		Store:    store,
+		Node:     testNode(t),
 		// "\n" satisfies the "press Enter to open browser" prompt.
 		In:          strings.NewReader("\n"),
 		Out:         out,
@@ -174,8 +159,10 @@ func TestLogin_HappyPath_StoresJWTAndUsername(t *testing.T) {
 	require.Equal(t, "https://provider.example/auth", seenAuthURL)
 	mu.Unlock()
 
-	saved, err := store.Load()
+	sessions, err := store.Load()
 	require.NoError(t, err)
+	saved, ok := sessions[testNode(t)]
+	require.True(t, ok)
 	require.Equal(t, "session-jwt", saved.SessionJWT)
 	require.Equal(t, "alice", saved.Username)
 
@@ -211,6 +198,7 @@ func TestLogin_NewUser_RunsOnboardingThenStores(t *testing.T) {
 		Provider: "github",
 		Client:   client,
 		Store:    store,
+		Node:     testNode(t),
 		// First "\n" is the press-Enter prompt; "newbie\n" is the
 		// username read by the onboarding loop.
 		In:          strings.NewReader("\nnewbie\n"),
@@ -219,8 +207,10 @@ func TestLogin_NewUser_RunsOnboardingThenStores(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	saved, err := store.Load()
+	sessions, err := store.Load()
 	require.NoError(t, err)
+	saved, ok := sessions[testNode(t)]
+	require.True(t, ok)
 	require.Equal(t, "newbie", saved.Username)
 }
 
@@ -232,6 +222,7 @@ func TestLogin_EmptyProviderReturnsErrProviderRequired(t *testing.T) {
 	err := Login(context.Background(), LoginConfig{
 		Client: client,
 		Store:  newMemStore(),
+		Node:   testNode(t),
 		In:     strings.NewReader(""),
 		Out:    &bytes.Buffer{},
 	})
@@ -258,14 +249,16 @@ func TestLogin_ExchangeFailureDoesNotPersist(t *testing.T) {
 		Provider:    "github",
 		Client:      client,
 		Store:       store,
+		Node:        testNode(t),
 		In:          strings.NewReader("\n"),
 		Out:         &bytes.Buffer{},
 		OpenBrowser: driveCallback(t, new(string), new(sync.Mutex), "exchange_code=abc"),
 	})
 	require.ErrorIs(t, err, ErrInvalidGrant)
 
-	_, loadErr := store.Load()
-	require.ErrorIs(t, loadErr, credstore.ErrNotFound)
+	sessions, loadErr := store.Load()
+	require.NoError(t, loadErr)
+	require.Zero(t, len(sessions))
 }
 
 func TestLogin_ListenerTimeoutReturnsHelpfulError(t *testing.T) {
@@ -285,6 +278,7 @@ func TestLogin_ListenerTimeoutReturnsHelpfulError(t *testing.T) {
 		Provider:    "github",
 		Client:      client,
 		Store:       newMemStore(),
+		Node:        testNode(t),
 		In:          strings.NewReader("\n"),
 		Out:         &bytes.Buffer{},
 		OpenBrowser: noBrowser,
@@ -334,6 +328,7 @@ func TestLogin_BrowserFailurePrintsManualURL(t *testing.T) {
 		Provider:    "github",
 		Client:      client,
 		Store:       newMemStore(),
+		Node:        testNode(t),
 		In:          strings.NewReader("\n"),
 		Out:         out,
 		OpenBrowser: failingBrowser,
@@ -360,6 +355,7 @@ func TestLogin_CancelledBeforeBrowserPromptReturnsError(t *testing.T) {
 		Provider: "github",
 		Client:   client,
 		Store:    newMemStore(),
+		Node:     testNode(t),
 		// Empty input: EOF before the user presses Enter.
 		In:  strings.NewReader(""),
 		Out: &bytes.Buffer{},
@@ -371,4 +367,38 @@ func TestLogin_CancelledBeforeBrowserPromptReturnsError(t *testing.T) {
 	})
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "cancelled")
+}
+
+// A record holding an empty token read as "signed in" to status and as an error to every control-plane command,
+// so the token is refused at the source.
+func TestLogin_RefusesAnEmptySessionToken(t *testing.T) {
+	store := newMemStore()
+
+	activeRecorder = newRedirectURIRecorder()
+
+	client := &stubAuthClient{
+		oauthNativeStart: func(_ context.Context, req NativeStartRequest) (string, error) {
+			activeRecorder.record(req.RedirectURI)
+
+			return "https://provider.example/auth", nil
+		},
+		oauthNativeExchange: func(context.Context, NativeExchangeRequest) (string, error) {
+			return "", nil
+		},
+	}
+
+	err := Login(context.Background(), LoginConfig{
+		Provider:    "github",
+		Client:      client,
+		Store:       store,
+		Node:        testNode(t),
+		In:          strings.NewReader("\n"),
+		Out:         &bytes.Buffer{},
+		OpenBrowser: driveCallback(t, new(string), new(sync.Mutex), "exchange_code=abc"),
+	})
+	require.Error(t, err)
+
+	sessions, loadErr := store.Load()
+	require.NoError(t, loadErr)
+	require.Zero(t, len(sessions), "an empty token must not be stored")
 }

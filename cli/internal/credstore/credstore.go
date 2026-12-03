@@ -1,25 +1,32 @@
 package credstore
 
 import (
+	"cmp"
 	"errors"
+	"maps"
+	"slices"
 	"time"
+
+	"github.com/mozilla-ai/cq/sdk/go/node"
 )
 
-// ErrNotFound is returned by Store.Load when no credentials are stored.
-var ErrNotFound = errors.New("credstore: no credentials stored")
+// errNoNode reports an address that names no node, so it cannot key a set of credentials.
+var errNoNode = errors.New("credstore: an address that names no node cannot key credentials")
 
-// Store persists Credentials. Implementations are not required to be safe for
-// concurrent use; the CLI uses a single instance per command invocation.
+// Store holds one set of credentials per node.
+//
+// NOTE: Save and Delete read, modify and write the whole stored value,
+// so two processes writing at once can lose the earlier write, including another node's credentials.
+// The CLI uses one instance per command invocation.
 type Store interface {
-	// Delete removes any stored credentials. Returns nil if no credentials
-	// were stored.
-	Delete() error
+	// Delete removes the credentials held for addr and reports whether any stored value was cleared.
+	Delete(addr node.Addr) (bool, error)
 
-	// Load returns the stored credentials, or ErrNotFound if none exist.
-	Load() (Credentials, error)
+	// Load returns the credentials held, keyed by node.
+	Load() (Sessions, error)
 
-	// Save persists creds, replacing any existing record.
-	Save(creds Credentials) error
+	// Save replaces the credentials held for addr.
+	Save(addr node.Addr, creds Credentials) error
 }
 
 // Credentials is the persisted session state for a logged-in user.
@@ -36,6 +43,10 @@ type Credentials struct {
 	Username string `json:"username"`
 }
 
+// Sessions is the credentials held, keyed by the node that issued them.
+// The zero value holds none and reads like any other empty map.
+type Sessions map[node.Addr]Credentials
+
 // New returns a Store backed by the OS keyring when reachable, falling
 // back to a chmod-600 file under fileDir when it is not (for example,
 // headless Linux without a running D-Bus session). The caller is
@@ -47,8 +58,20 @@ type Credentials struct {
 // changes.
 func New(fileDir string) (Store, error) {
 	if keyringHealthy() {
-		return newKeyringStore(), nil
+		return &keyedStore{blobs: newKeyringStore()}, nil
 	}
 
-	return newFileStore(fileDir)
+	blobs, err := newFileStore(fileDir)
+	if err != nil {
+		return nil, err
+	}
+
+	return &keyedStore{blobs: blobs}, nil
+}
+
+// Nodes returns every node holding credentials, A-Z.
+func (s Sessions) Nodes() node.Addrs {
+	return slices.SortedFunc(maps.Keys(s), func(left node.Addr, right node.Addr) int {
+		return cmp.Compare(left.String(), right.String())
+	})
 }

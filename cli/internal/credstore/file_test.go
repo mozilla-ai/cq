@@ -1,13 +1,10 @@
 package credstore
 
 import (
-	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -17,28 +14,37 @@ func TestNewFileStore_RejectsEmptyDir(t *testing.T) {
 	require.Error(t, err)
 }
 
-func TestFileStore_Load_MissingReturnsErrNotFound(t *testing.T) {
+func TestFileStore_Load_MissingFileIsEmpty(t *testing.T) {
 	store, err := newFileStore(t.TempDir())
 	require.NoError(t, err)
 
-	_, err = store.Load()
-	require.ErrorIs(t, err, ErrNotFound)
+	blob, err := store.load()
+	require.NoError(t, err)
+	require.Empty(t, blob)
 }
 
 func TestFileStore_SaveThenLoad_Roundtrips(t *testing.T) {
 	store, err := newFileStore(t.TempDir())
 	require.NoError(t, err)
 
-	want := Credentials{
-		SessionJWT:       "jwt-value",
-		SessionExpiresAt: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC),
-		Username:         "alice",
-	}
-	require.NoError(t, store.Save(want))
+	require.NoError(t, store.save(`{"a":1}`))
 
-	got, err := store.Load()
+	blob, err := store.load()
 	require.NoError(t, err)
-	require.Equal(t, want, got)
+	require.Equal(t, `{"a":1}`, blob)
+}
+
+// The backend stores an opaque value, so it reports back whatever was written without judging its shape.
+func TestFileStore_Load_ReturnsAnyStoredBytes(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, credentialsFilename), []byte("not json"), credentialsFileMode))
+
+	store, err := newFileStore(dir)
+	require.NoError(t, err)
+
+	blob, err := store.load()
+	require.NoError(t, err)
+	require.Equal(t, "not json", blob)
 }
 
 func TestFileStore_Save_FilePermissionsAre0600(t *testing.T) {
@@ -50,7 +56,7 @@ func TestFileStore_Save_FilePermissionsAre0600(t *testing.T) {
 	store, err := newFileStore(dir)
 	require.NoError(t, err)
 
-	require.NoError(t, store.Save(Credentials{SessionJWT: "j", Username: "u"}))
+	require.NoError(t, store.save(`{}`))
 
 	info, err := os.Stat(filepath.Join(dir, credentialsFilename))
 	require.NoError(t, err)
@@ -66,42 +72,28 @@ func TestFileStore_Save_DirectoryCreatedWith0700(t *testing.T) {
 	store, err := newFileStore(dir)
 	require.NoError(t, err)
 
-	require.NoError(t, store.Save(Credentials{SessionJWT: "j", Username: "u"}))
+	require.NoError(t, store.save(`{}`))
 
 	info, err := os.Stat(dir)
 	require.NoError(t, err)
 	require.Equal(t, credentialsDirMode, info.Mode().Perm())
 }
 
-func TestFileStore_DeleteAfterSave_RemovesCredentials(t *testing.T) {
+func TestFileStore_DeleteAfterSave_RemovesTheValue(t *testing.T) {
 	store, err := newFileStore(t.TempDir())
 	require.NoError(t, err)
 
-	require.NoError(t, store.Save(Credentials{SessionJWT: "j", Username: "u"}))
-	require.NoError(t, store.Delete())
+	require.NoError(t, store.save(`{}`))
+	require.NoError(t, store.delete())
 
-	_, err = store.Load()
-	require.ErrorIs(t, err, ErrNotFound)
+	blob, err := store.load()
+	require.NoError(t, err)
+	require.Empty(t, blob)
 }
 
 func TestFileStore_DeleteWhenAbsent_NoError(t *testing.T) {
 	store, err := newFileStore(t.TempDir())
 	require.NoError(t, err)
 
-	require.NoError(t, store.Delete())
-}
-
-func TestFileStore_Load_CorruptJSONReturnsError(t *testing.T) {
-	dir := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(dir, credentialsFilename), []byte("not json"), credentialsFileMode))
-
-	store, err := newFileStore(dir)
-	require.NoError(t, err)
-
-	_, err = store.Load()
-	require.Error(t, err)
-	require.False(t, errors.Is(err, ErrNotFound))
-
-	var syntaxErr *json.SyntaxError
-	require.ErrorAs(t, err, &syntaxErr)
+	require.NoError(t, store.delete())
 }
