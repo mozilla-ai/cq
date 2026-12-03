@@ -1,7 +1,6 @@
 package credstore
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -36,22 +35,22 @@ const (
 // errKeyringTimeout is returned when a keyring operation exceeds its timeout.
 var errKeyringTimeout = errors.New("credstore: keyring operation timed out")
 
-// Compile-time assertion that *keyringStore satisfies Store.
-var _ Store = (*keyringStore)(nil)
+// Compile-time assertion that *keyringStore satisfies blobStore.
+var _ blobStore = (*keyringStore)(nil)
 
-// keyringStore persists Credentials in the OS-native keyring (Keychain on
-// macOS, Secret Service on Linux, Credential Manager on Windows). Calls are
-// wrapped with keyringTimeout to defend against platform-specific hangs.
+// keyringStore holds the stored value in the OS-native keyring (Keychain on macOS, Secret Service on Linux,
+// Credential Manager on Windows).
+// Calls are wrapped with keyringTimeout to defend against platform-specific hangs.
 type keyringStore struct{}
 
-// newKeyringStore returns a Store backed by the OS keyring.
+// newKeyringStore returns a blobStore backed by the OS keyring.
 func newKeyringStore() *keyringStore {
 	return &keyringStore{}
 }
 
-// Delete removes the stored credentials. Returns nil if no credentials are
-// present.
-func (s *keyringStore) Delete() error {
+// delete removes the stored value.
+// Returns nil if none is present.
+func (s *keyringStore) delete() error {
 	err := runWithTimeout(keyringTimeout, func() error {
 		return keyring.Delete(keyringService, keyringAccount)
 	})
@@ -62,9 +61,8 @@ func (s *keyringStore) Delete() error {
 	return nil
 }
 
-// Load reads and decodes the stored credentials, or returns ErrNotFound if
-// none exist.
-func (s *keyringStore) Load() (Credentials, error) {
+// load returns the stored value, or an empty string when none is present.
+func (s *keyringStore) load() (string, error) {
 	var raw string
 
 	err := runWithTimeout(keyringTimeout, func() error {
@@ -79,29 +77,19 @@ func (s *keyringStore) Load() (Credentials, error) {
 	})
 	if err != nil {
 		if errors.Is(err, keyring.ErrNotFound) {
-			return Credentials{}, ErrNotFound
+			return "", nil
 		}
 
-		return Credentials{}, fmt.Errorf("reading from keyring: %w", err)
+		return "", fmt.Errorf("reading from keyring: %w", err)
 	}
 
-	var creds Credentials
-	if err := json.Unmarshal([]byte(raw), &creds); err != nil {
-		return Credentials{}, fmt.Errorf("decoding credentials from keyring: %w", err)
-	}
-
-	return creds, nil
+	return raw, nil
 }
 
-// Save serialises creds to JSON and writes them to the keyring.
-func (s *keyringStore) Save(creds Credentials) error {
-	body, err := json.Marshal(creds)
-	if err != nil {
-		return fmt.Errorf("encoding credentials: %w", err)
-	}
-
+// save replaces the stored value.
+func (s *keyringStore) save(blob string) error {
 	if err := runWithTimeout(keyringTimeout, func() error {
-		return keyring.Set(keyringService, keyringAccount, string(body))
+		return keyring.Set(keyringService, keyringAccount, blob)
 	}); err != nil {
 		return fmt.Errorf("writing to keyring: %w", err)
 	}

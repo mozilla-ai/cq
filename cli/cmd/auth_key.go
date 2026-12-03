@@ -13,7 +13,6 @@ import (
 	"github.com/mozilla-ai/cq/sdk/go/ttl"
 
 	"github.com/mozilla-ai/cq/cli/internal/auth"
-	"github.com/mozilla-ai/cq/cli/internal/credstore"
 )
 
 // authKeyCreateLongDoc is the help text shown for cq auth key create.
@@ -199,11 +198,11 @@ func newAuthKeyRevokeCmd(cfg authOptions) *cobra.Command {
 	}
 }
 
-// authKeySetup resolves the platform address, opens the credential
-// store, loads the session JWT, and builds the platform client. It
-// centralises the prerequisites every auth key subcommand shares.
+// authKeySetup resolves the node, opens the credential store, loads the session JWT held for that node,
+// and builds the platform client.
+// It centralises the prerequisites every auth key subcommand shares.
 func authKeySetup(cfg authOptions) (auth.Client, string, error) {
-	addr, err := requireAuthAddr()
+	nodeCfg, err := newNodeConfig()
 	if err != nil {
 		return nil, "", err
 	}
@@ -213,20 +212,34 @@ func authKeySetup(cfg authOptions) (auth.Client, string, error) {
 		return nil, "", fmt.Errorf("opening credential store: %w", err)
 	}
 
-	creds, err := store.Load()
+	nodes, err := nodeCfg.nodesIn(store)
 	if err != nil {
-		if errors.Is(err, credstore.ErrNotFound) {
-			return nil, "", errors.New(`not signed in. Run "cq auth login <provider>" first`)
-		}
+		return nil, "", err
+	}
 
+	addr, err := onlyNode(nodes)
+	if err != nil {
+		return nil, "", err
+	}
+
+	sessions, err := store.Load()
+	if err != nil {
 		return nil, "", fmt.Errorf("loading credentials: %w", err)
+	}
+
+	creds, ok := sessions[addr]
+	if !ok {
+		return nil, "", fmt.Errorf(
+			`not signed in to %s. Run "cq auth login <provider>" first`,
+			addr,
+		)
 	}
 
 	if creds.SessionJWT == "" {
 		return nil, "", errors.New(`stored credentials missing session JWT. Run "cq auth login <provider>" again`)
 	}
 
-	return cfg.newClient(addr), creds.SessionJWT, nil
+	return cfg.newClient(addr, nodeCfg.connection), creds.SessionJWT, nil
 }
 
 // formatKeyStatus returns a single-word status for the key suitable for

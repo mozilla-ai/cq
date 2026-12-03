@@ -34,10 +34,17 @@ var (
 	// flagDBPath holds the resolved --db-path persistent flag value.
 	flagDBPath string
 
+	// flagInsecureConnection holds the resolved --insecure-connection persistent flag value.
+	flagInsecureConnection bool
+
 	// flagTimeout holds the resolved --timeout persistent flag value. A
 	// non-positive value means "unset"; cliTimeout then falls back to
 	// CQ_TIMEOUT and finally the default.
 	flagTimeout time.Duration
+
+	// persistentFlags holds the set InitFlags registered, so a command can tell a value the user typed from one
+	// the environment supplied.
+	persistentFlags *pflag.FlagSet
 
 	// jsonIndent is the indent string for JSON output.
 	jsonIndent = strings.Repeat(" ", jsonIndentSpaces)
@@ -45,9 +52,17 @@ var (
 
 // InitFlags registers persistent flags that apply to all subcommands.
 func InitFlags(fs *pflag.FlagSet) {
+	persistentFlags = fs
+
 	fs.StringVar(&flagAddr, "addr", os.Getenv(env.Addr), "Remote API address (env: "+env.Addr+")")
 	fs.StringVar(&flagAPIKey, "api-key", "", "API key for remote authentication (env: "+env.APIKey+")")
 	fs.StringVar(&flagDBPath, "db-path", os.Getenv(env.LocalDBPath), "Local database path (env: "+env.LocalDBPath+")")
+	fs.BoolVar(
+		&flagInsecureConnection,
+		"insecure-connection",
+		false,
+		"Send credentials over plain http to a host on the network (env: "+env.InsecureConnection+")",
+	)
 	fs.DurationVar(
 		&flagTimeout,
 		"timeout",
@@ -106,6 +121,13 @@ func configDir() (string, error) {
 	return filepath.Join(home, ".config", "cq"), nil
 }
 
+// flagTyped reports whether the user gave name on the command line, rather than leaving it at its default.
+//
+// NOTE: It reports false until InitFlags has registered the set, which is the state the package tests run in.
+func flagTyped(name string) bool {
+	return persistentFlags != nil && persistentFlags.Changed(name)
+}
+
 // newCLIClient creates a new SDK client using the persistent flag values.
 func newCLIClient() (*cq.Client, error) {
 	timeout, err := cliTimeout()
@@ -113,9 +135,14 @@ func newCLIClient() (*cq.Client, error) {
 		return nil, err
 	}
 
+	nodeCfg, err := newNodeConfig()
+	if err != nil {
+		return nil, err
+	}
+
 	opts := []cq.ClientOption{cq.WithTimeout(timeout)}
-	if flagAddr != "" {
-		opts = append(opts, cq.WithAddr(flagAddr))
+	if nodeCfg.addr.IsValid() {
+		opts = append(opts, cq.WithAddr(nodeCfg.addr.String()))
 	}
 
 	apiKey := flagAPIKey // pragma: allowlist secret
@@ -125,6 +152,11 @@ func newCLIClient() (*cq.Client, error) {
 
 	if apiKey != "" {
 		opts = append(opts, cq.WithAPIKey(apiKey))
+	}
+
+	// The SDK reads the environment itself, so only the flag is forwarded.
+	if flagInsecureConnection {
+		opts = append(opts, cq.WithInsecureConnection())
 	}
 
 	if flagDBPath != "" {

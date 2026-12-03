@@ -1,7 +1,6 @@
 package credstore
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -34,25 +33,24 @@ const (
 // can never drift apart.
 var jsonIndent = strings.Repeat(" ", jsonIndentSpaces)
 
-// Compile-time assertion that *fileStore satisfies Store.
-var _ Store = (*fileStore)(nil)
+// Compile-time assertion that *fileStore satisfies blobStore.
+var _ blobStore = (*fileStore)(nil)
 
-// fileStore persists Credentials as a JSON file inside dir.
+// fileStore holds the stored value as a JSON file inside dir.
 //
-// On POSIX systems the file is written with mode 0600 and the directory is
-// created with mode 0700 so the credentials are readable only by the
-// owning user. Windows applies its inherited per-user ACL instead; the
-// permission bits passed to the standard library are advisory there.
+// On POSIX systems the file is written with mode 0600 and the directory is created with mode 0700 so the credentials
+// are readable only by the owning user.
+// Windows applies its inherited per-user ACL instead;
+// the permission bits passed to the standard library are advisory there.
 //
-// fileStore is the fallback used when the OS keyring is unreachable
-// (typically headless Linux without D-Bus). It is not as resistant to
-// same-user processes as the keyring backend; see package documentation.
+// fileStore is the fallback used when the OS keyring is unreachable (typically headless Linux without D-Bus).
+// It is not as resistant to same-user processes as the keyring backend; see package documentation.
 type fileStore struct {
 	dir string
 }
 
-// newFileStore returns a fileStore writing to dir. The directory is not
-// created until Save is called. dir must be non-empty.
+// newFileStore returns a fileStore writing to dir.
+// The directory is not created until a value is saved. dir must be non-empty.
 func newFileStore(dir string) (*fileStore, error) {
 	if dir == "" {
 		return nil, errors.New("credstore: file store directory must not be empty")
@@ -61,8 +59,9 @@ func newFileStore(dir string) (*fileStore, error) {
 	return &fileStore{dir: dir}, nil
 }
 
-// Delete removes the stored credentials file. Returns nil if it does not exist.
-func (s *fileStore) Delete() error {
+// delete removes the stored file.
+// Returns nil if it does not exist.
+func (s *fileStore) delete() error {
 	err := os.Remove(s.path())
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("removing credentials file: %w", err)
@@ -71,48 +70,37 @@ func (s *fileStore) Delete() error {
 	return nil
 }
 
-// Load reads and decodes the stored credentials, or returns ErrNotFound if
-// the file does not exist.
-func (s *fileStore) Load() (Credentials, error) {
+// load returns the stored value, or an empty string when the file does not exist.
+func (s *fileStore) load() (string, error) {
 	raw, err := os.ReadFile(s.path())
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			return Credentials{}, ErrNotFound
+			return "", nil
 		}
 
-		return Credentials{}, fmt.Errorf("reading credentials file: %w", err)
+		return "", fmt.Errorf("reading credentials file: %w", err)
 	}
 
-	var creds Credentials
-	if err := json.Unmarshal(raw, &creds); err != nil {
-		return Credentials{}, fmt.Errorf("decoding credentials file: %w", err)
-	}
-
-	return creds, nil
-}
-
-// Save writes creds atomically as JSON, ensuring the directory exists with
-// credentialsDirMode and the file is written with credentialsFileMode.
-func (s *fileStore) Save(creds Credentials) error {
-	if err := os.MkdirAll(s.dir, credentialsDirMode); err != nil {
-		return fmt.Errorf("creating credentials directory: %w", err)
-	}
-
-	body, err := json.MarshalIndent(creds, "", jsonIndent)
-	if err != nil {
-		return fmt.Errorf("encoding credentials: %w", err)
-	}
-
-	if err := s.writeAtomic(body); err != nil {
-		return fmt.Errorf("writing credentials file: %w", err)
-	}
-
-	return nil
+	return string(raw), nil
 }
 
 // path returns the full path to the credentials file.
 func (s *fileStore) path() string {
 	return filepath.Join(s.dir, credentialsFilename)
+}
+
+// save replaces the stored value,
+// ensuring the directory exists with credentialsDirMode and the file is written with credentialsFileMode.
+func (s *fileStore) save(blob string) error {
+	if err := os.MkdirAll(s.dir, credentialsDirMode); err != nil {
+		return fmt.Errorf("creating credentials directory: %w", err)
+	}
+
+	if err := s.writeAtomic([]byte(blob)); err != nil {
+		return fmt.Errorf("writing credentials file: %w", err)
+	}
+
+	return nil
 }
 
 // writeAtomic writes data to a temporary file in the same directory and

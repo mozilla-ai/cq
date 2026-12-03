@@ -23,7 +23,7 @@ func NewMCPCmd() *cobra.Command {
 		Long: "Start cq as an MCP (Model Context Protocol) server on stdio. " +
 			"Use this when integrating cq into IDE plugins or agent frameworks " +
 			"that communicate via MCP.",
-		RunE: func(_ *cobra.Command, _ []string) error {
+		RunE: func(cmd *cobra.Command, _ []string) error {
 			c, err := newCLIClient()
 			if err != nil {
 				return err
@@ -31,10 +31,16 @@ func NewMCPCmd() *cobra.Command {
 			defer func() { _ = c.Close() }()
 
 			if c.HasRemote() {
+				errOut := cmd.ErrOrStderr()
+
 				go func() {
 					ctx, cancel := context.WithTimeout(context.Background(), drainTimeout)
 					defer cancel()
-					_, _ = c.Drain(ctx)
+
+					if _, err := c.Drain(ctx); err != nil {
+						// Stderr is safe here because the JSONRPC stream is on stdout.
+						_, _ = fmt.Fprintf(errOut, "cq: draining local knowledge: %v\n", err)
+					}
 				}()
 			}
 

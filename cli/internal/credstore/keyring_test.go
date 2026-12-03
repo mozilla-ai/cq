@@ -3,7 +3,6 @@ package credstore
 import (
 	"errors"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 	"github.com/zalando/go-keyring"
@@ -17,48 +16,44 @@ func resetKeyringMock(t *testing.T) {
 	keyring.MockInit()
 }
 
-func TestKeyringStore_Load_MissingReturnsErrNotFound(t *testing.T) {
+func TestKeyringStore_Load_MissingValueIsEmpty(t *testing.T) {
 	resetKeyringMock(t)
 
 	store := newKeyringStore()
 
-	_, err := store.Load()
-	require.ErrorIs(t, err, ErrNotFound)
+	blob, err := store.load()
+	require.NoError(t, err)
+	require.Empty(t, blob)
 }
 
 func TestKeyringStore_SaveThenLoad_Roundtrips(t *testing.T) {
 	resetKeyringMock(t)
 
 	store := newKeyringStore()
+	require.NoError(t, store.save(`{"a":1}`))
 
-	want := Credentials{
-		SessionJWT:       "jwt-value",
-		SessionExpiresAt: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC),
-		Username:         "alice",
-	}
-	require.NoError(t, store.Save(want))
-
-	got, err := store.Load()
+	blob, err := store.load()
 	require.NoError(t, err)
-	require.Equal(t, want, got)
+	require.Equal(t, `{"a":1}`, blob)
 }
 
-func TestKeyringStore_DeleteAfterSave_RemovesCredentials(t *testing.T) {
+func TestKeyringStore_DeleteAfterSave_RemovesTheValue(t *testing.T) {
 	resetKeyringMock(t)
 
 	store := newKeyringStore()
-	require.NoError(t, store.Save(Credentials{SessionJWT: "j", Username: "u"}))
-	require.NoError(t, store.Delete())
+	require.NoError(t, store.save(`{}`))
+	require.NoError(t, store.delete())
 
-	_, err := store.Load()
-	require.ErrorIs(t, err, ErrNotFound)
+	blob, err := store.load()
+	require.NoError(t, err)
+	require.Empty(t, blob)
 }
 
 func TestKeyringStore_DeleteWhenAbsent_NoError(t *testing.T) {
 	resetKeyringMock(t)
 
 	store := newKeyringStore()
-	require.NoError(t, store.Delete())
+	require.NoError(t, store.delete())
 }
 
 func TestKeyringStore_Save_BackendErrorIsReturned(t *testing.T) {
@@ -68,10 +63,11 @@ func TestKeyringStore_Save_BackendErrorIsReturned(t *testing.T) {
 	t.Cleanup(keyring.MockInit)
 
 	store := newKeyringStore()
-	err := store.Save(Credentials{SessionJWT: "j", Username: "u"})
-	require.ErrorIs(t, err, want)
+	require.ErrorIs(t, store.save(`{}`), want)
 }
 
+// A backend that failed to answer says nothing about what is stored,
+// so the failure is reported rather than read as an absent value.
 func TestKeyringStore_Load_BackendErrorIsReturned(t *testing.T) {
 	want := errors.New("backend boom")
 
@@ -79,18 +75,21 @@ func TestKeyringStore_Load_BackendErrorIsReturned(t *testing.T) {
 	t.Cleanup(keyring.MockInit)
 
 	store := newKeyringStore()
-	_, err := store.Load()
+
+	blob, err := store.load()
 	require.ErrorIs(t, err, want)
-	require.False(t, errors.Is(err, ErrNotFound))
+	require.Empty(t, blob)
 }
 
-func TestKeyringStore_Load_CorruptValueReturnsError(t *testing.T) {
+// The backend stores an opaque value, so it reports back whatever was written without judging its shape.
+func TestKeyringStore_Load_ReturnsAnyStoredValue(t *testing.T) {
 	resetKeyringMock(t)
 
 	require.NoError(t, keyring.Set(keyringService, keyringAccount, "not json"))
 
 	store := newKeyringStore()
-	_, err := store.Load()
-	require.Error(t, err)
-	require.False(t, errors.Is(err, ErrNotFound))
+
+	blob, err := store.load()
+	require.NoError(t, err)
+	require.Equal(t, "not json", blob)
 }
