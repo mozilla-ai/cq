@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/mozilla-ai/cq/sdk/go/node"
 )
 
 // Resolver maps a user-supplied cq node address to a NodeInfo by probing
@@ -40,9 +42,10 @@ import (
 // guarded by a mutex and concurrent Resolve calls for the same address
 // are coalesced into a single probe (single-flight).
 type Resolver struct {
-	fileCache *cache
-	httpc     *http.Client
-	logger    *slog.Logger
+	fileCache  *cache
+	httpc      *http.Client
+	logger     *slog.Logger
+	connection node.ConnectionPolicy
 
 	mu       sync.Mutex
 	memCache map[string]NodeInfo
@@ -84,22 +87,63 @@ func New(opts ...Option) (*Resolver, error) {
 	if o.cacheDir != "" {
 		fc = newCache(o.cacheDir, DefaultCacheTTL)
 	}
+	// The probe decides where a credential is later sent, so a hop it may not cross is refused here.
+	// A CheckRedirect the caller set still runs, after the policy, so supplying one cannot widen the rule.
+	probe := *o.httpClient
+	policyCheck := o.connection.CheckRedirect()
+	clientCheck := probe.CheckRedirect
+
+	probe.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if err := policyCheck(req, via); err != nil {
+			return err
+		}
+
+		if clientCheck == nil {
+			return nil
+		}
+
+		return clientCheck(req, via)
+	}
+
 	return &Resolver{
-		fileCache: fc,
-		httpc:     o.httpClient,
-		logger:    o.logger,
-		memCache:  map[string]NodeInfo{},
-		inflight:  map[string]*resolveCall{},
+		fileCache:  fc,
+		httpc:      &probe,
+		logger:     o.logger,
+		memCache:   map[string]NodeInfo{},
+		inflight:   map[string]*resolveCall{},
+		connection: o.connection,
 	}, nil
 }
 
-// Resolve returns the NodeInfo for addr.
+// Resolve returns the NodeInfo for addr, refusing any connection the policy does not permit.
+//
+// The address is judged before the document is fetched, because the document names where a request is sent.
+// It is trusted only when it was itself fetched over a connection the policy permits.
+// The published API base URL is judged on the way out, so a cached document is judged under the policy in force now.
+func (r *Resolver) Resolve(ctx context.Context, addr string) (NodeInfo, error) {
+	if err := r.connection.CheckURL(addr); err != nil {
+		return NodeInfo{}, err
+	}
+
+	info, err := r.resolveCached(ctx, addr)
+	if err != nil {
+		return NodeInfo{}, err
+	}
+
+	if err := r.connection.CheckURL(info.APIBaseURL); err != nil {
+		return NodeInfo{}, err
+	}
+
+	return info, nil
+}
+
+// resolveCached returns the NodeInfo for addr.
 // Trailing slashes in addr are normalized away before lookup.
 // Concurrent callers for the same address are coalesced: the first
 // caller probes, every other caller waits for that probe's result and
 // sees the same NodeInfo (or the same error).
 // A failed probe is not memoized; the next caller retries the network.
-func (r *Resolver) Resolve(ctx context.Context, addr string) (NodeInfo, error) {
+func (r *Resolver) resolveCached(ctx context.Context, addr string) (NodeInfo, error) {
 	addr = strings.TrimRight(addr, "/")
 
 	r.mu.Lock()
@@ -319,6 +363,11 @@ func validate(info NodeInfo) error {
 		if _, err := strconv.ParseUint(port, 10, 16); err != nil {
 			return fmt.Errorf("api_base_url %q has an invalid port %q", info.APIBaseURL, port)
 		}
+	}
+	// A node does not get to choose what a request authenticates with,
+	// so an api_base_url carrying userinfo is refused rather than presented.
+	if parsed.User != nil {
+		return fmt.Errorf("api_base_url %q must contain no username and no password", info.APIBaseURL)
 	}
 	if info.APIVersion == "" {
 		return errors.New("api_version is required")

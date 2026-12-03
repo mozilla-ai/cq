@@ -3,6 +3,7 @@ package discovery
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -161,6 +162,41 @@ func TestResolveErrorsOnHostlessAPIBaseURL(t *testing.T) {
 	_, err := newTestResolver(t).Resolve(context.Background(), srv.URL)
 	require.Error(t, err)
 	require.Contains(t, strings.ToLower(err.Error()), "host")
+}
+
+// A node may publish a query on its api_base_url, which the connection rule has no reason to judge.
+func TestResolvePermitsAQueryOnTheAPIBaseURL(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"version": 1,
+			"api_base_url": "https://api.example.com/api/v1?tenant=acme",
+			"api_version": "v1"
+		}`))
+	}))
+	defer srv.Close()
+
+	info, err := newTestResolver(t).Resolve(context.Background(), srv.URL)
+	require.NoError(t, err)
+	require.Equal(t, "https://api.example.com/api/v1?tenant=acme", info.APIBaseURL)
+}
+
+// A node does not get to choose what a request authenticates with.
+func TestResolveErrorsOnAPIBaseURLCarryingCredentials(t *testing.T) {
+	t.Parallel()
+
+	published := "https://user:pass@api.example.com/api/v1" // pragma: allowlist secret
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprintf(w, `{"version": 1, "api_base_url": %q, "api_version": "v1"}`, published)
+	}))
+	defer srv.Close()
+
+	_, err := newTestResolver(t).Resolve(context.Background(), srv.URL)
+	require.ErrorContains(t, err, "must contain no username and no password")
 }
 
 func TestResolveErrorsOnNonHTTPAPIBaseURL(t *testing.T) {

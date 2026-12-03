@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/mozilla-ai/cq/sdk/go/node"
 )
 
 // Option configures a Resolver constructed via New.
@@ -25,6 +27,9 @@ type options struct {
 
 	// logger receives structured resolver diagnostics.
 	logger *slog.Logger
+
+	// connection decides whether a request may cross a connection.
+	connection node.ConnectionPolicy
 }
 
 // defaultOptions returns the configuration applied to a Resolver when
@@ -58,6 +63,18 @@ func WithCacheDir(dir string) Option {
 			return fmt.Errorf("cache directory must be an absolute path, got %q", dir)
 		}
 		o.cacheDir = dir
+		return nil
+	}
+}
+
+// WithConnectionPolicy sets the policy deciding whether a request may cross a connection.
+//
+// NOTE: The zero value refuses plain HTTP to a host on the network, so a resolver built without this option refuses
+// one too. Pass a policy built with node.WithInsecureConnection to allow it.
+func WithConnectionPolicy(policy node.ConnectionPolicy) Option {
+	return func(o *options) error {
+		o.connection = policy
+
 		return nil
 	}
 }
