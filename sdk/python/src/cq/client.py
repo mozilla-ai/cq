@@ -28,6 +28,10 @@ from .models import (
     _validate_unit_id,
     create_knowledge_unit,
 )
+from .node import (
+    ConnectionPolicy,
+    connection_policy,
+)
 from .scoring import apply_confirmation, apply_flag
 from .store import QueryParams, SqliteStore, Store, StoreStats, create_store
 
@@ -135,6 +139,8 @@ class Client:
         timeout: float = _DEFAULT_TIMEOUT,
         logger: logging.Logger | None = None,
         store: Store | None = None,
+        *,
+        insecure_connection: bool = False,
         _resolver: Resolver | None = None,
     ) -> None:
         """Initialize the client.
@@ -156,6 +162,9 @@ class Client:
                 in order: the ``CQ_LOCAL_DATABASE_URL`` connection string, the
                 ``local_db_path`` argument/``CQ_LOCAL_DB_PATH`` env var, then
                 the XDG default.
+            insecure_connection: Permit a credential to cross plain http to a
+                host on the network, which sends it in clear text. Reads from
+                the CQ_INSECURE_CONNECTION env var when not set here.
             _resolver: Private test seam for injecting a pre-built Resolver.
                 Not part of the public API; the leading underscore signals that
                 callers outside the SDK's own tests should leave this unset.
@@ -163,22 +172,32 @@ class Client:
         self._addr = addr or os.environ.get(env.ADDR)
         self._store: Store = _select_store(store, local_db_path)
         self._logger = logger if logger is not None else logging.getLogger("cq.client")
+        api_key = os.environ.get(env.API_KEY, "") if self._addr else ""
+        self._connection: ConnectionPolicy = connection_policy(
+            insecure_connection=insecure_connection,
+        )
         self._http: httpx.Client | None = None
+        self._discovery_http: httpx.Client | None = None
         self._resolver: Resolver | None = None
         if self._addr:
-            api_key = os.environ.get(env.API_KEY, "")
-            headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+            # NOTE: This client carries the credential, so every request made with it must build its URL from
+            # _api_base_url, which resolves the node through the policy.
             self._http = httpx.Client(
                 timeout=timeout,
-                headers=headers,
+                headers={"Authorization": f"Bearer {api_key}"} if api_key else {},
+                follow_redirects=False,
             )
+            # NOTE: follow_redirects stays off explicitly.
+            # The Go SDK judges every redirect hop, and here the same rule is upheld by not following one at all.
+            self._discovery_http = httpx.Client(timeout=timeout, follow_redirects=False)
             self._resolver = (
                 _resolver
                 if _resolver is not None
                 else Resolver(
                     cache_dir=default_cache_dir(),
-                    http_client=self._http,
+                    http_client=self._discovery_http,
                     logger=self._logger,
+                    connection=self._connection,
                 )
             )
 
@@ -189,6 +208,8 @@ class Client:
             self._resolver.close()
         if self._http is not None:
             self._http.close()
+        if self._discovery_http is not None:
+            self._discovery_http.close()
 
     def __enter__(self) -> "Client":
         return self
@@ -607,6 +628,13 @@ class Client:
         without producing `//` in the request URL.
         Memoization lives in the Resolver; this helper keeps each call site
         a single statement so request URLs read uniformly across `_remote_*`.
+
+        Returns:
+            The resolved API base URL, with no trailing slash.
+
+        Raises:
+            InsecureConnectionError: If a credential is held and may not cross
+                the network the resolved URL states.
         """
         assert self._addr is not None and self._resolver is not None
         return self._resolver.resolve(self._addr).api_base_url.rstrip("/")
