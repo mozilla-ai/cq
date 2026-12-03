@@ -272,6 +272,23 @@ When encountering an error, follow this sequence:
 
 Do not retry blindly. Always check the commons first.
 
+### Refused Connections
+
+A cq tool fails with `refusing to use an unencrypted connection` when the configured remote uses plain `http` and the host is not a loopback address. cq refuses it because anything the request carries, including the API key, would cross the network in clear text. `https` is always accepted, and so is plain `http` to `localhost` or `127.0.0.1`, which needs no opt-in.
+
+This is a configuration error, not a transient failure. Retrying produces the same refusal.
+
+Two fixes exist, and the first is the one to prefer:
+
+1. **Serve the remote over `https`.** Change `CQ_ADDR` to the `https` URL.
+2. **Opt in to plain `http`.** Add `CQ_INSECURE_CONNECTION` set to `true` beside `CQ_ADDR` in the cq entry's environment block.
+
+Ask the user before taking the second one, and say that it sends the API key in clear text to every host on the path. Take it only on a network they tell you they trust.
+
+NOTE: cq reads its configuration once, when the MCP server starts. A changed environment block has no effect until the user restarts the agent, so say that in the same message rather than reporting the edit as the fix.
+
+The environment block lives in a different file for each host. See [Connect to a remote cq server](https://github.com/mozilla-ai/cq/blob/main/docs/install.md#connect-to-a-remote-cq-server) for the one this host uses, and change only the environment block. Leave the `command` and `args` the installer wrote.
+
 ### Session Reflection (`reflect`)
 
 Use `reflect` at the end of a session, especially after sessions that involved debugging, workarounds, or non-obvious solutions. It is typically triggered when the user runs `/cq:reflect`.
