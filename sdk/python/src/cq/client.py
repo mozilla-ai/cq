@@ -13,6 +13,7 @@ from urllib.parse import quote
 import httpx
 from pydantic import ValidationError
 
+from . import env
 from ._util import _as_list
 from .discovery import Resolver, default_cache_dir
 from .models import (
@@ -159,13 +160,13 @@ class Client:
                 Not part of the public API; the leading underscore signals that
                 callers outside the SDK's own tests should leave this unset.
         """
-        self._addr = addr or os.environ.get("CQ_ADDR")
+        self._addr = addr or os.environ.get(env.ADDR)
         self._store: Store = _select_store(store, local_db_path)
         self._logger = logger if logger is not None else logging.getLogger("cq.client")
         self._http: httpx.Client | None = None
         self._resolver: Resolver | None = None
         if self._addr:
-            api_key = os.environ.get("CQ_API_KEY", "")
+            api_key = os.environ.get(env.API_KEY, "")
             headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
             self._http = httpx.Client(
                 timeout=timeout,
@@ -839,7 +840,7 @@ class Client:
 
 def _db_path_from_env() -> Path | None:
     """Read local DB path from environment, or return None for default."""
-    env_path = os.environ.get("CQ_LOCAL_DB_PATH")
+    env_path = os.environ.get(env.LOCAL_DB_PATH)
     if env_path:
         return Path(env_path).expanduser().resolve()
     return None
@@ -855,7 +856,7 @@ def _select_store(store: Store | None, local_db_path: Path | None) -> Store:
     """
     if store is not None:
         return store
-    database_url = os.environ.get("CQ_LOCAL_DATABASE_URL")
+    database_url = os.environ.get(env.LOCAL_DATABASE_URL)
     if database_url:
         return create_store(database_url)
     return SqliteStore(db_path=local_db_path or _db_path_from_env())
