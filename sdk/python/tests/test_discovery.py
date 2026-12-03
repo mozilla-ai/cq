@@ -205,6 +205,28 @@ class TestResolveRejectsHostlessApiBaseUrl:
         assert recorder.calls == 2
 
 
+class TestResolveAcceptsAQueryOnApiBaseUrl:
+    def test_query_is_permitted(self, tmp_path: Path) -> None:
+        """A node may publish a query, which the connection rule has no reason to judge."""
+        published = "https://api.example.com/api/v1?tenant=acme"
+        payload = dict(_VALID_DOC) | {"api_base_url": published}
+        recorder = _Recorder(lambda _c, _r: _json_response(payload))
+        resolver = _resolver(tmp_path, recorder)
+        assert resolver.resolve(_addr()).api_base_url == published
+
+
+class TestResolveRejectsApiBaseUrlCarryingCredentials:
+    def test_userinfo_raises(self, tmp_path: Path) -> None:
+        """A node does not get to choose what a request authenticates with."""
+        published = "https://user:pass@api.example.com/api/v1"  # pragma: allowlist secret
+        payload = dict(_VALID_DOC) | {"api_base_url": published}
+        recorder = _Recorder(lambda _c, _r: _json_response(payload))
+        resolver = _resolver(tmp_path, recorder)
+        with pytest.raises(DiscoveryError) as exc:
+            resolver.resolve(_addr())
+        assert "no username and no password" in str(exc.value)
+
+
 class TestResolveRejectsInvalidPortApiBaseUrl:
     def test_non_numeric_port_raises(self, tmp_path: Path) -> None:
         payload = {
