@@ -54,8 +54,9 @@ With no remote configured, knowledge stays local on the machine running the agen
 
 | Variable     | Purpose                                                                 |
 |--------------|-------------------------------------------------------------------------|
-| `CQ_ADDR`    | Remote API URL. Use `https://cq.exchange` for the hosted service, `http://localhost:3000` for a local server, or your own server's URL if self-hosting. |
+| `CQ_ADDR`    | Remote API URL, including the scheme. Use `https://cq.exchange` for the hosted service, `http://localhost:3000` for a local server, or your own server's URL if self-hosting. |
 | `CQ_API_KEY` | API key for write operations (`propose`, `confirm`, `flag`). Optional for read-only use (`query`, `status`). Generated in the server's dashboard. |
+| `CQ_INSECURE_CONNECTION` | Set to `true` to allow plain `http` to a host on the network. cq refuses that by default; `https` and plain `http` to a loopback host need no opt-in. |
 
 See [Remote storage](../README.md#remote-storage) for choosing between the hosted service and running your own server.
 
