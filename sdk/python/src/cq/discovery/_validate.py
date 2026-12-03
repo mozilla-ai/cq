@@ -38,6 +38,10 @@ def validate(info: NodeInfo) -> None:
         _ = parsed.port
     except ValueError as err:
         raise ValueError(f"api_base_url {info.api_base_url!r} has an invalid port") from err
+    # A node does not get to choose what a request authenticates with,
+    # so an api_base_url carrying userinfo is refused rather than presented.
+    if parsed.username or parsed.password:
+        raise ValueError(f"api_base_url {info.api_base_url!r} must contain no username and no password")
     if not info.api_version:
         raise ValueError("api_version is required")
     if info.api_version != SUPPORTED_API_VERSION:
