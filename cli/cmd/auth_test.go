@@ -9,6 +9,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/mozilla-ai/cq/sdk/go/env"
+
 	"github.com/mozilla-ai/cq/cli/internal/auth"
 	"github.com/mozilla-ai/cq/cli/internal/credstore"
 )
@@ -159,7 +161,7 @@ func TestAuthLogin_RequiresAddr(t *testing.T) {
 
 	err := cmd.ExecuteContext(context.Background())
 	require.Error(t, err)
-	require.Contains(t, err.Error(), envVarAddr)
+	require.Contains(t, err.Error(), env.Addr)
 }
 
 func TestAuthLogout_ClearsStoredCredentials(t *testing.T) {
@@ -204,7 +206,7 @@ func TestAuthLogout_RevokeRequiresAddr(t *testing.T) {
 
 	err := cmd.ExecuteContext(context.Background())
 	require.Error(t, err)
-	require.Contains(t, err.Error(), envVarAddr)
+	require.Contains(t, err.Error(), env.Addr)
 }
 
 func TestAuthLogout_RevokeAllDevices_RevokesThenClearsStoredCredentials(t *testing.T) {
@@ -283,7 +285,7 @@ func TestAuthProviders_RequiresAddr(t *testing.T) {
 
 	err := cmd.ExecuteContext(context.Background())
 	require.Error(t, err)
-	require.Contains(t, err.Error(), envVarAddr)
+	require.Contains(t, err.Error(), env.Addr)
 }
 
 func TestAuthProviders_ListsEnabledOnly_AlphabeticallySorted(t *testing.T) {

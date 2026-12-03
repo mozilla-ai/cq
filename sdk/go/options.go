@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/mozilla-ai/cq/sdk/go/env"
 )
 
 // defaultClientTimeout is the HTTP request timeout used when no override is provided.
@@ -149,7 +151,7 @@ func defaultLocalDBPath() (string, error) {
 	}
 
 	var dataHome string
-	if xdg := os.Getenv("XDG_DATA_HOME"); xdg != "" && filepath.IsAbs(xdg) {
+	if xdg := os.Getenv(env.XDGDataHome); xdg != "" && filepath.IsAbs(xdg) {
 		dataHome = xdg
 	} else {
 		dataHome = filepath.Join(home, ".local", "share")
@@ -177,19 +179,19 @@ func expandHome(path string) (string, error) {
 func resolveConfig(opts ...ClientOption) (*clientConfig, error) {
 	cfg := defaultConfig()
 
-	if v := os.Getenv("CQ_ADDR"); v != "" {
+	if v := os.Getenv(env.Addr); v != "" {
 		cfg.addr = v
 	}
 
-	if v := os.Getenv("CQ_API_KEY"); v != "" {
+	if v := os.Getenv(env.APIKey); v != "" {
 		cfg.apiKey = v
 	}
 
-	if v := os.Getenv("CQ_LOCAL_DATABASE_URL"); v != "" {
+	if v := os.Getenv(env.LocalDatabaseURL); v != "" {
 		cfg.localDBURL = v
 	}
 
-	if v := os.Getenv("CQ_LOCAL_DB_PATH"); v != "" {
+	if v := os.Getenv(env.LocalDBPath); v != "" {
 		expanded, err := expandHome(v)
 		if err != nil {
 			return nil, err
