@@ -11,6 +11,7 @@ import (
 	cqschema "github.com/mozilla-ai/cq/schema"
 
 	"github.com/mozilla-ai/cq/sdk/go/discovery"
+	"github.com/mozilla-ai/cq/sdk/go/node"
 )
 
 // Client-level defaults and bounds for query parameters and new knowledge units.
@@ -65,7 +66,15 @@ func NewClient(opts ...ClientOption) (*Client, error) {
 
 	c := &Client{store: s, timeout: cfg.timeout, logger: logger}
 	if cfg.addr != "" {
-		resolverOpts := []discovery.Option{discovery.WithLogger(logger)}
+		resolverOpts := []discovery.Option{
+			discovery.WithLogger(logger),
+			// The document names where a credential is sent, so a redirect while fetching it is judged by the same rule.
+			discovery.WithConnectionPolicy(cfg.connection),
+			discovery.WithHTTPClient(&http.Client{
+				CheckRedirect: cfg.connection.CheckRedirect(),
+				Timeout:       cfg.timeout,
+			}),
+		}
 		if cacheDir, dirErr := discovery.DefaultCacheDir(); dirErr == nil {
 			resolverOpts = append(resolverOpts, discovery.WithCacheDir(cacheDir))
 		}
@@ -73,7 +82,13 @@ func NewClient(opts ...ClientOption) (*Client, error) {
 		if err != nil {
 			return nil, fmt.Errorf("init discovery resolver: %w", err)
 		}
-		c.remote = newRemoteClient(cfg.addr, cfg.apiKey, cfg.timeout, resolver)
+		c.remote = newRemoteClient(remoteConfig{
+			addr:       cfg.addr,
+			apiKey:     cfg.apiKey,
+			connection: cfg.connection,
+			resolver:   resolver,
+			timeout:    cfg.timeout,
+		})
 	}
 
 	return c, nil
@@ -165,6 +180,10 @@ func (c *Client) Drain(ctx context.Context) (DrainResult, error) {
 		}
 
 		_, err := c.remote.propose(ctx, ku)
+		if errors.Is(err, node.ErrInsecureConnection) {
+			return result, err
+		}
+
 		if err != nil {
 			result.Warnings = append(result.Warnings, fmt.Errorf("pushing %s: %w", ku.ID, err))
 
@@ -432,6 +451,9 @@ func (c *Client) Query(ctx context.Context, params QueryParams) (QueryResult, er
 	}
 
 	remoteResults, remoteErr := c.remote.query(ctx, storeParams)
+	if errors.Is(remoteErr, node.ErrInsecureConnection) {
+		return QueryResult{}, remoteErr
+	}
 
 	warnings := storeResult.Warnings
 	if remoteErr != nil {
@@ -541,6 +563,10 @@ func (c *Client) Status(ctx context.Context) (StoreStats, error) {
 
 	if c.remote != nil {
 		remote, err := c.remote.stats(ctx)
+		if errors.Is(err, node.ErrInsecureConnection) {
+			return StoreStats{}, err
+		}
+
 		if err != nil {
 			// Surface the failure rather than silently reporting local-only
 			// counts that look identical to a genuinely empty store. Log to

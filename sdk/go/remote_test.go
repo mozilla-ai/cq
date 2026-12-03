@@ -45,7 +45,7 @@ func TestRemoteQuery(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	rc := newRemoteClient(srv.URL, "", 5*time.Second, staticResolver{})
+	rc := newRemoteClient(remoteConfig{addr: srv.URL, resolver: staticResolver{}, timeout: 5 * time.Second})
 	units, err := rc.query(context.Background(), QueryParams{Domains: []string{"api", "testing"}})
 	require.NoError(t, err)
 	require.Len(t, units, 1)
@@ -62,7 +62,9 @@ func TestRemoteQueryWithAuth(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	rc := newRemoteClient(srv.URL, "test-token", 5*time.Second, staticResolver{})
+	rc := newRemoteClient(
+		remoteConfig{addr: srv.URL, apiKey: "test-token", resolver: staticResolver{}, timeout: 5 * time.Second},
+	)
 	units, err := rc.query(context.Background(), QueryParams{Domains: []string{"api"}})
 	require.NoError(t, err)
 	require.Empty(t, units)
@@ -75,7 +77,7 @@ func TestRemoteQueryServerError(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	rc := newRemoteClient(srv.URL, "", 5*time.Second, staticResolver{})
+	rc := newRemoteClient(remoteConfig{addr: srv.URL, resolver: staticResolver{}, timeout: 5 * time.Second})
 	units, err := rc.query(context.Background(), QueryParams{Domains: []string{"api"}})
 	require.Nil(t, units)
 	require.ErrorIs(t, err, errUnreachable)
@@ -89,7 +91,7 @@ func TestRemoteQueryRejectsBareArrayResponse(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	rc := newRemoteClient(srv.URL, "", 5*time.Second, staticResolver{})
+	rc := newRemoteClient(remoteConfig{addr: srv.URL, resolver: staticResolver{}, timeout: 5 * time.Second})
 	units, err := rc.query(context.Background(), QueryParams{Domains: []string{"api"}})
 	require.Nil(t, units)
 	require.Error(t, err)
@@ -104,7 +106,7 @@ func TestRemoteQueryRejectsMissingDataKey(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	rc := newRemoteClient(srv.URL, "", 5*time.Second, staticResolver{})
+	rc := newRemoteClient(remoteConfig{addr: srv.URL, resolver: staticResolver{}, timeout: 5 * time.Second})
 	units, err := rc.query(context.Background(), QueryParams{Domains: []string{"api"}})
 	require.Nil(t, units)
 	require.Error(t, err)
@@ -119,7 +121,7 @@ func TestRemoteQueryRejectsNullDataField(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	rc := newRemoteClient(srv.URL, "", 5*time.Second, staticResolver{})
+	rc := newRemoteClient(remoteConfig{addr: srv.URL, resolver: staticResolver{}, timeout: 5 * time.Second})
 	units, err := rc.query(context.Background(), QueryParams{Domains: []string{"api"}})
 	require.Nil(t, units)
 	require.Error(t, err)
@@ -134,7 +136,7 @@ func TestRemoteQueryRejectsMalformedBody(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	rc := newRemoteClient(srv.URL, "", 5*time.Second, staticResolver{})
+	rc := newRemoteClient(remoteConfig{addr: srv.URL, resolver: staticResolver{}, timeout: 5 * time.Second})
 	units, err := rc.query(context.Background(), QueryParams{Domains: []string{"api"}})
 	require.Nil(t, units)
 	require.Error(t, err)
@@ -142,7 +144,9 @@ func TestRemoteQueryRejectsMalformedBody(t *testing.T) {
 
 func TestRemoteQueryTransportError(t *testing.T) {
 	t.Parallel()
-	rc := newRemoteClient("http://127.0.0.1:1", "", 1*time.Second, staticResolver{})
+	rc := newRemoteClient(
+		remoteConfig{addr: "http://127.0.0.1:1", resolver: staticResolver{}, timeout: 1 * time.Second},
+	)
 	units, err := rc.query(context.Background(), QueryParams{Domains: []string{"api"}})
 	require.Nil(t, units)
 	require.ErrorIs(t, err, errUnreachable)
@@ -162,7 +166,7 @@ func TestRemotePropose(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	rc := newRemoteClient(srv.URL, "", 5*time.Second, staticResolver{})
+	rc := newRemoteClient(remoteConfig{addr: srv.URL, resolver: staticResolver{}, timeout: 5 * time.Second})
 	ku := KnowledgeUnit{
 		Domains: []string{"api"},
 		Insight: Insight{Summary: "S", Detail: "D", Action: "A"},
@@ -181,7 +185,7 @@ func TestRemoteProposeRejected(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	rc := newRemoteClient(srv.URL, "", 5*time.Second, staticResolver{})
+	rc := newRemoteClient(remoteConfig{addr: srv.URL, resolver: staticResolver{}, timeout: 5 * time.Second})
 	ku := KnowledgeUnit{Domains: []string{"api"}, Insight: Insight{Summary: "S", Detail: "D", Action: "A"}}
 	_, err := rc.propose(context.Background(), ku)
 	require.Error(t, err)
@@ -207,7 +211,7 @@ func TestRemoteClientResolvesAPIBaseURLViaDiscovery(t *testing.T) {
 
 	resolver, err := discovery.New(discovery.WithCacheDir(t.TempDir()))
 	require.NoError(t, err)
-	rc := newRemoteClient(srv.URL, "", 5*time.Second, resolver)
+	rc := newRemoteClient(remoteConfig{addr: srv.URL, resolver: resolver, timeout: 5 * time.Second})
 	_, _ = rc.query(context.Background(), QueryParams{Domains: []string{"api"}})
 
 	require.Equal(t, "/api/v1/knowledge", capturedPath)
@@ -223,7 +227,7 @@ func TestRemoteConfirm(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	rc := newRemoteClient(srv.URL, "", 5*time.Second, staticResolver{})
+	rc := newRemoteClient(remoteConfig{addr: srv.URL, resolver: staticResolver{}, timeout: 5 * time.Second})
 	ku, err := rc.confirm(context.Background(), "ku_00000000000000000000000000000005")
 	require.NoError(t, err)
 	require.Equal(t, "ku_00000000000000000000000000000005", ku.ID)
@@ -240,7 +244,7 @@ func TestRemoteFlag(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	rc := newRemoteClient(srv.URL, "", 5*time.Second, staticResolver{})
+	rc := newRemoteClient(remoteConfig{addr: srv.URL, resolver: staticResolver{}, timeout: 5 * time.Second})
 	ku, err := rc.flag(context.Background(), "ku_00000000000000000000000000000005", Stale, flagConfig{})
 	require.NoError(t, err)
 	require.NotNil(t, ku)
@@ -257,7 +261,7 @@ func TestRemoteFlagWithDetailAndDuplicate(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	rc := newRemoteClient(srv.URL, "", 5*time.Second, staticResolver{})
+	rc := newRemoteClient(remoteConfig{addr: srv.URL, resolver: staticResolver{}, timeout: 5 * time.Second})
 	cfg := flagConfig{detail: "it is old", duplicateOf: "ku_00000000000000000000000000000002"}
 	_, err := rc.flag(context.Background(), "ku_00000000000000000000000000000005", Duplicate, cfg)
 	require.NoError(t, err)
@@ -276,7 +280,7 @@ func TestRemoteFlagOmitsEmptyFields(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	rc := newRemoteClient(srv.URL, "", 5*time.Second, staticResolver{})
+	rc := newRemoteClient(remoteConfig{addr: srv.URL, resolver: staticResolver{}, timeout: 5 * time.Second})
 	_, err := rc.flag(context.Background(), "ku_00000000000000000000000000000005", Stale, flagConfig{})
 	require.NoError(t, err)
 	_, hasDetail := received["detail"]
@@ -302,7 +306,7 @@ func TestRemoteQuerySendsPluralParamNames(t *testing.T) {
 		}))
 		defer srv.Close()
 
-		rc := newRemoteClient(srv.URL, "", 5*time.Second, staticResolver{})
+		rc := newRemoteClient(remoteConfig{addr: srv.URL, resolver: staticResolver{}, timeout: 5 * time.Second})
 		_, _ = rc.query(context.Background(), QueryParams{
 			Domains:    []string{"api"},
 			Languages:  []string{"go"},
@@ -322,7 +326,7 @@ func TestRemoteQuerySendsPluralParamNames(t *testing.T) {
 		}))
 		defer srv.Close()
 
-		rc := newRemoteClient(srv.URL, "", 5*time.Second, staticResolver{})
+		rc := newRemoteClient(remoteConfig{addr: srv.URL, resolver: staticResolver{}, timeout: 5 * time.Second})
 		_, _ = rc.query(context.Background(), QueryParams{
 			Domains:    []string{"api", "testing"},
 			Languages:  []string{"python", "go"},
@@ -345,7 +349,7 @@ func TestRemoteStats(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	rc := newRemoteClient(srv.URL, "", 5*time.Second, staticResolver{})
+	rc := newRemoteClient(remoteConfig{addr: srv.URL, resolver: staticResolver{}, timeout: 5 * time.Second})
 	rs, err := rc.stats(context.Background())
 	require.NoError(t, err)
 	require.Equal(t, 5, rs.TotalCount)
@@ -371,7 +375,7 @@ func TestRemoteStatsDecodesStoreStatsWireShape(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	rc := newRemoteClient(srv.URL, "", 5*time.Second, staticResolver{})
+	rc := newRemoteClient(remoteConfig{addr: srv.URL, resolver: staticResolver{}, timeout: 5 * time.Second})
 	rs, statsErr := rc.stats(context.Background())
 	require.NoError(t, statsErr)
 	require.Equal(t, body.TotalCount, rs.TotalCount)
@@ -386,14 +390,16 @@ func TestRemoteStatsServerError(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	rc := newRemoteClient(srv.URL, "", 5*time.Second, staticResolver{})
+	rc := newRemoteClient(remoteConfig{addr: srv.URL, resolver: staticResolver{}, timeout: 5 * time.Second})
 	_, err := rc.stats(context.Background())
 	require.ErrorIs(t, err, errUnreachable)
 }
 
 func TestRemoteStatsTransportError(t *testing.T) {
 	t.Parallel()
-	rc := newRemoteClient("http://127.0.0.1:1", "", 1*time.Second, staticResolver{})
+	rc := newRemoteClient(
+		remoteConfig{addr: "http://127.0.0.1:1", resolver: staticResolver{}, timeout: 1 * time.Second},
+	)
 	_, err := rc.stats(context.Background())
 	require.ErrorIs(t, err, errUnreachable)
 }
@@ -414,7 +420,9 @@ func TestRemoteQueryAddsPatternToURL(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	rc := newRemoteClient(srv.URL, "test-key", 5*time.Second, staticResolver{})
+	rc := newRemoteClient(
+		remoteConfig{addr: srv.URL, apiKey: "test-key", resolver: staticResolver{}, timeout: 5 * time.Second},
+	)
 	_, _ = rc.query(context.Background(), QueryParams{
 		Domains: []string{"api"},
 		Pattern: "api-client",
@@ -441,7 +449,9 @@ func TestRemoteQueryOmitsEmptyPattern(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	rc := newRemoteClient(srv.URL, "test-key", 5*time.Second, staticResolver{})
+	rc := newRemoteClient(
+		remoteConfig{addr: srv.URL, apiKey: "test-key", resolver: staticResolver{}, timeout: 5 * time.Second},
+	)
 	_, _ = rc.query(context.Background(), QueryParams{Domains: []string{"api"}})
 
 	mu.Lock()
@@ -471,7 +481,7 @@ func TestRemoteRevokePostsToNamedAction(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	rc := newRemoteClient(srv.URL, "", 5*time.Second, staticResolver{})
+	rc := newRemoteClient(remoteConfig{addr: srv.URL, resolver: staticResolver{}, timeout: 5 * time.Second})
 	unit, err := rc.revoke(context.Background(), unitID)
 	require.NoError(t, err)
 	require.Equal(t, unitID, unit.ID)
@@ -492,7 +502,7 @@ func TestRemoteRevokeNotFoundReturnsRemoteError(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	rc := newRemoteClient(srv.URL, "", 5*time.Second, staticResolver{})
+	rc := newRemoteClient(remoteConfig{addr: srv.URL, resolver: staticResolver{}, timeout: 5 * time.Second})
 	_, err := rc.revoke(context.Background(), "ku_00000000000000000000000000000007")
 
 	var remoteErr *RemoteError
@@ -508,7 +518,7 @@ func TestRemoteRevokeServerErrorIsUnreachable(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	rc := newRemoteClient(srv.URL, "", 5*time.Second, staticResolver{})
+	rc := newRemoteClient(remoteConfig{addr: srv.URL, resolver: staticResolver{}, timeout: 5 * time.Second})
 	_, err := rc.revoke(context.Background(), "ku_00000000000000000000000000000007")
 	require.ErrorIs(t, err, errUnreachable)
 }
@@ -532,7 +542,7 @@ func TestRemoteRevokeRejectsEmptySuccessBody(t *testing.T) {
 			}))
 			defer srv.Close()
 
-			rc := newRemoteClient(srv.URL, "", 5*time.Second, staticResolver{})
+			rc := newRemoteClient(remoteConfig{addr: srv.URL, resolver: staticResolver{}, timeout: 5 * time.Second})
 			_, err := rc.revoke(context.Background(), "ku_00000000000000000000000000000007")
 			require.ErrorIs(t, err, errUnreachable)
 		})
@@ -556,7 +566,7 @@ func TestRemoteListRequestsOwnKnowledge(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	rc := newRemoteClient(srv.URL, "", 5*time.Second, staticResolver{})
+	rc := newRemoteClient(remoteConfig{addr: srv.URL, resolver: staticResolver{}, timeout: 5 * time.Second})
 	_, err := rc.list(context.Background(), ListParams{
 		Cursor: "cursor_abc",
 		Limit:  7,
@@ -589,7 +599,7 @@ func TestRemoteListOmitsEmptyFilters(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	rc := newRemoteClient(srv.URL, "", 5*time.Second, staticResolver{})
+	rc := newRemoteClient(remoteConfig{addr: srv.URL, resolver: staticResolver{}, timeout: 5 * time.Second})
 	_, err := rc.list(context.Background(), ListParams{})
 	require.NoError(t, err)
 
@@ -611,7 +621,7 @@ func TestRemoteListPairsEachUnitWithItsStatus(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	rc := newRemoteClient(srv.URL, "", 5*time.Second, staticResolver{})
+	rc := newRemoteClient(remoteConfig{addr: srv.URL, resolver: staticResolver{}, timeout: 5 * time.Second})
 	result, err := rc.list(context.Background(), ListParams{})
 	require.NoError(t, err)
 	require.Len(t, result.Units, 1)
@@ -628,7 +638,7 @@ func TestRemoteListUnauthorizedReturnsRemoteError(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	rc := newRemoteClient(srv.URL, "", 5*time.Second, staticResolver{})
+	rc := newRemoteClient(remoteConfig{addr: srv.URL, resolver: staticResolver{}, timeout: 5 * time.Second})
 	_, err := rc.list(context.Background(), ListParams{})
 
 	var remoteErr *RemoteError
@@ -644,7 +654,7 @@ func TestRemoteListServerErrorIsUnreachable(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	rc := newRemoteClient(srv.URL, "", 5*time.Second, staticResolver{})
+	rc := newRemoteClient(remoteConfig{addr: srv.URL, resolver: staticResolver{}, timeout: 5 * time.Second})
 	_, err := rc.list(context.Background(), ListParams{})
 	require.ErrorIs(t, err, errUnreachable)
 }
@@ -658,7 +668,7 @@ func TestRemoteListRejectsMissingDataField(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	rc := newRemoteClient(srv.URL, "", 5*time.Second, staticResolver{})
+	rc := newRemoteClient(remoteConfig{addr: srv.URL, resolver: staticResolver{}, timeout: 5 * time.Second})
 	_, err := rc.list(context.Background(), ListParams{})
 	require.ErrorContains(t, err, "missing or null data field")
 }
@@ -672,7 +682,7 @@ func TestRemoteListReturnsNextCursor(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	rc := newRemoteClient(srv.URL, "", 5*time.Second, staticResolver{})
+	rc := newRemoteClient(remoteConfig{addr: srv.URL, resolver: staticResolver{}, timeout: 5 * time.Second})
 	result, err := rc.list(context.Background(), ListParams{})
 	require.NoError(t, err)
 	require.Equal(t, "cursor_next", result.NextCursor)
@@ -687,7 +697,7 @@ func TestRemoteListEndOfStreamCarriesNoCursor(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	rc := newRemoteClient(srv.URL, "", 5*time.Second, staticResolver{})
+	rc := newRemoteClient(remoteConfig{addr: srv.URL, resolver: staticResolver{}, timeout: 5 * time.Second})
 	result, err := rc.list(context.Background(), ListParams{})
 	require.NoError(t, err)
 	require.Empty(t, result.NextCursor)
@@ -709,7 +719,7 @@ func TestRemoteListSendsTagFilters(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	rc := newRemoteClient(srv.URL, "", 5*time.Second, staticResolver{})
+	rc := newRemoteClient(remoteConfig{addr: srv.URL, resolver: staticResolver{}, timeout: 5 * time.Second})
 	_, err := rc.list(context.Background(), ListParams{
 		Domains:    []string{"api", "payments"},
 		Frameworks: []string{"fastapi"},
@@ -741,7 +751,7 @@ func TestRemoteListReturnsFacets(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	rc := newRemoteClient(srv.URL, "", 5*time.Second, staticResolver{})
+	rc := newRemoteClient(remoteConfig{addr: srv.URL, resolver: staticResolver{}, timeout: 5 * time.Second})
 	result, err := rc.list(context.Background(), ListParams{})
 	require.NoError(t, err)
 	require.Equal(t, map[string]int{"api": 3}, result.Facets.Domains)

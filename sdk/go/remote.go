@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/mozilla-ai/cq/sdk/go/discovery"
+	"github.com/mozilla-ai/cq/sdk/go/node"
 )
 
 // errUnreachable indicates the remote API was not reachable (transport error or 5xx).
@@ -32,18 +33,34 @@ type remoteClient struct {
 	resolver   apiResolver
 }
 
+// remoteConfig configures a remoteClient.
+type remoteConfig struct {
+	// addr is the user-facing node address, with no trailing slash and no version prefix.
+	addr string
+
+	// apiKey is the credential presented to the node, or empty for none.
+	apiKey string
+
+	// resolver determines the concrete API base URL via the node discovery protocol.
+	resolver apiResolver
+
+	// timeout caps a single HTTP request.
+	timeout time.Duration
+
+	// connection decides whether a request may cross a connection.
+	connection node.ConnectionPolicy
+}
+
 // newRemoteClient creates a remote API client.
-// addr is the user-facing node address (no trailing slash, no version
-// prefix); resolver determines the concrete API base URL via the node
-// discovery protocol.
-func newRemoteClient(addr string, apiKey string, timeout time.Duration, resolver apiResolver) *remoteClient {
+func newRemoteClient(cfg remoteConfig) *remoteClient {
 	return &remoteClient{
-		addr:   addr,
-		apiKey: apiKey,
+		addr:   cfg.addr,
+		apiKey: cfg.apiKey,
 		httpClient: &http.Client{
-			Timeout: timeout,
+			CheckRedirect: cfg.connection.CheckRedirect(),
+			Timeout:       cfg.timeout,
 		},
-		resolver: resolver,
+		resolver: cfg.resolver,
 	}
 }
 
@@ -52,12 +69,12 @@ func newRemoteClient(addr string, apiKey string, timeout time.Duration, resolver
 func (r *remoteClient) confirm(ctx context.Context, unitID string) (KnowledgeUnit, error) {
 	confirmURL, err := r.url(ctx, "/knowledge/"+url.PathEscape(unitID)+"/confirmations")
 	if err != nil {
-		return KnowledgeUnit{}, fmt.Errorf("%w: %w", errUnreachable, err)
+		return KnowledgeUnit{}, err
 	}
 
 	resp, err := r.do(ctx, http.MethodPost, confirmURL, nil)
 	if err != nil {
-		return KnowledgeUnit{}, fmt.Errorf("%w: %w", errUnreachable, err)
+		return KnowledgeUnit{}, err
 	}
 	defer func() { _ = resp.Body.Close() }()
 
@@ -86,7 +103,7 @@ func (r *remoteClient) do(ctx context.Context, method string, endpoint string, b
 	if body != nil {
 		data, err := json.Marshal(body)
 		if err != nil {
-			return nil, fmt.Errorf("marshalling request body: %w", err)
+			return nil, fmt.Errorf("%w: marshalling request body: %w", errUnreachable, err)
 		}
 
 		bodyReader = bytes.NewReader(data)
@@ -94,7 +111,7 @@ func (r *remoteClient) do(ctx context.Context, method string, endpoint string, b
 
 	req, err := http.NewRequestWithContext(ctx, method, endpoint, bodyReader)
 	if err != nil {
-		return nil, fmt.Errorf("creating request: %w", err)
+		return nil, fmt.Errorf("%w: creating request: %w", errUnreachable, err)
 	}
 
 	if body != nil {
@@ -105,7 +122,18 @@ func (r *remoteClient) do(ctx context.Context, method string, endpoint string, b
 		req.Header.Set("Authorization", "Bearer "+r.apiKey)
 	}
 
-	return r.httpClient.Do(req)
+	resp, err := r.httpClient.Do(req)
+	if err != nil {
+		// A refusal states a configuration the caller has to change,
+		// so it is not reported as a remote that may answer on a retry.
+		if errors.Is(err, node.ErrInsecureConnection) {
+			return nil, err
+		}
+
+		return nil, fmt.Errorf("%w: %w", errUnreachable, err)
+	}
+
+	return resp, nil
 }
 
 // flag flags a unit on the remote API.
@@ -126,12 +154,12 @@ func (r *remoteClient) flag(
 
 	flagURL, err := r.url(ctx, "/knowledge/"+url.PathEscape(unitID)+"/flags")
 	if err != nil {
-		return KnowledgeUnit{}, fmt.Errorf("%w: %w", errUnreachable, err)
+		return KnowledgeUnit{}, err
 	}
 
 	resp, err := r.do(ctx, http.MethodPost, flagURL, body)
 	if err != nil {
-		return KnowledgeUnit{}, fmt.Errorf("%w: %w", errUnreachable, err)
+		return KnowledgeUnit{}, err
 	}
 	defer func() { _ = resp.Body.Close() }()
 
@@ -192,7 +220,7 @@ func (r *remoteClient) list(ctx context.Context, params ListParams) (ListResult,
 
 	base, err := r.url(ctx, "/knowledge/me")
 	if err != nil {
-		return ListResult{}, fmt.Errorf("%w: %w", errUnreachable, err)
+		return ListResult{}, err
 	}
 
 	endpoint := base
@@ -202,7 +230,7 @@ func (r *remoteClient) list(ctx context.Context, params ListParams) (ListResult,
 
 	resp, err := r.do(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
-		return ListResult{}, fmt.Errorf("%w: %w", errUnreachable, err)
+		return ListResult{}, err
 	}
 	defer func() { _ = resp.Body.Close() }()
 
@@ -267,12 +295,12 @@ func (r *remoteClient) propose(ctx context.Context, ku KnowledgeUnit) (Knowledge
 
 	proposeURL, err := r.url(ctx, "/knowledge")
 	if err != nil {
-		return KnowledgeUnit{}, fmt.Errorf("%w: %w", errUnreachable, err)
+		return KnowledgeUnit{}, err
 	}
 
 	resp, err := r.do(ctx, http.MethodPost, proposeURL, body)
 	if err != nil {
-		return KnowledgeUnit{}, fmt.Errorf("%w: %w", errUnreachable, err)
+		return KnowledgeUnit{}, err
 	}
 	defer func() { _ = resp.Body.Close() }()
 
@@ -329,12 +357,12 @@ func (r *remoteClient) query(ctx context.Context, params QueryParams) ([]Knowled
 
 	base, err := r.url(ctx, "/knowledge")
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", errUnreachable, err)
+		return nil, err
 	}
 
 	resp, err := r.do(ctx, http.MethodGet, base+"?"+qv.Encode(), nil)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", errUnreachable, err)
+		return nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
 
@@ -373,12 +401,12 @@ type remoteStatsResponse struct {
 func (r *remoteClient) revoke(ctx context.Context, unitID string) (KnowledgeUnit, error) {
 	revokeURL, err := r.url(ctx, "/knowledge/me/"+url.PathEscape(unitID)+"/revoke")
 	if err != nil {
-		return KnowledgeUnit{}, fmt.Errorf("%w: %w", errUnreachable, err)
+		return KnowledgeUnit{}, err
 	}
 
 	resp, err := r.do(ctx, http.MethodPost, revokeURL, nil)
 	if err != nil {
-		return KnowledgeUnit{}, fmt.Errorf("%w: %w", errUnreachable, err)
+		return KnowledgeUnit{}, err
 	}
 	defer func() { _ = resp.Body.Close() }()
 
@@ -405,12 +433,12 @@ func (r *remoteClient) revoke(ctx context.Context, unitID string) (KnowledgeUnit
 func (r *remoteClient) stats(ctx context.Context) (remoteStatsResponse, error) {
 	statsURL, err := r.url(ctx, "/knowledge/stats")
 	if err != nil {
-		return remoteStatsResponse{}, fmt.Errorf("%w: %w", errUnreachable, err)
+		return remoteStatsResponse{}, err
 	}
 
 	resp, err := r.do(ctx, http.MethodGet, statsURL, nil)
 	if err != nil {
-		return remoteStatsResponse{}, fmt.Errorf("%w: %w", errUnreachable, err)
+		return remoteStatsResponse{}, err
 	}
 	defer func() { _ = resp.Body.Close() }()
 
@@ -439,7 +467,19 @@ func (r *remoteClient) stats(ctx context.Context) (remoteStatsResponse, error) {
 func (r *remoteClient) url(ctx context.Context, path string) (string, error) {
 	info, err := r.resolver.Resolve(ctx, r.addr)
 	if err != nil {
-		return "", err
+		// A refusal states a configuration the caller has to change,
+		// so it is not reported as a remote that may answer on a retry.
+		if errors.Is(err, node.ErrInsecureConnection) {
+			return "", err
+		}
+
+		return "", fmt.Errorf("%w: %w", errUnreachable, err)
 	}
-	return url.JoinPath(info.APIBaseURL, path)
+
+	endpoint, err := url.JoinPath(info.APIBaseURL, path)
+	if err != nil {
+		return "", fmt.Errorf("%w: %w", errUnreachable, err)
+	}
+
+	return endpoint, nil
 }

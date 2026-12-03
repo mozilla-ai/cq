@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/mozilla-ai/cq/sdk/go/env"
+	"github.com/mozilla-ai/cq/sdk/go/node"
 )
 
 // defaultClientTimeout is the HTTP request timeout used when no override is provided.
@@ -23,6 +24,12 @@ type clientConfig struct {
 	store       Store
 	timeout     time.Duration
 	logger      *slog.Logger
+
+	// connection decides whether a request may cross a connection.
+	connection node.ConnectionPolicy
+
+	// connectionOpts collect the options the policy is built from.
+	connectionOpts []node.ConnectionOption
 }
 
 // ClientOption configures a Client.
@@ -67,6 +74,16 @@ func WithAPIKey(key string) ClientOption {
 		}
 
 		c.apiKey = key // pragma: allowlist secret
+		return nil
+	}
+}
+
+// WithInsecureConnection permits a credential to cross plain HTTP to a host on the network,
+// which sends it in clear text.
+func WithInsecureConnection(allowed bool) ClientOption {
+	return func(c *clientConfig) error {
+		c.connectionOpts = append(c.connectionOpts, node.WithInsecureConnection(allowed))
+
 		return nil
 	}
 }
@@ -217,6 +234,13 @@ func resolveConfig(opts ...ClientOption) (*clientConfig, error) {
 
 		cfg.localDBPath = path
 	}
+
+	connection, err := node.NewConnectionPolicy(cfg.connectionOpts...)
+	if err != nil {
+		return nil, err
+	}
+
+	cfg.connection = connection
 
 	return &cfg, nil
 }
