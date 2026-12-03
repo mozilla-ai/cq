@@ -11,6 +11,7 @@ def _isolate_env(monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempP
     """Clear cq env vars and redirect the discovery cache so tests are isolated from the host."""
     monkeypatch.delenv(env.ADDR, raising=False)
     monkeypatch.delenv(env.API_KEY, raising=False)
+    monkeypatch.delenv(env.INSECURE_CONNECTION, raising=False)
     monkeypatch.delenv(env.LOCAL_DB_PATH, raising=False)
     monkeypatch.delenv(env.LOCAL_DATABASE_URL, raising=False)
     monkeypatch.setenv(env.XDG_CACHE_HOME, str(tmp_path_factory.mktemp("xdg_cache")))
