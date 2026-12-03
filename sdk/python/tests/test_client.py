@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 import httpx
 import pytest
 
+from cq import env
 from cq.client import Client, FallbackError, RemoteError
 from cq.models import FlagReason, Insight, ReviewStatus, Tier, create_knowledge_unit
 from cq.store import (
@@ -479,13 +480,13 @@ class TestFullLifecycle:
 
 class TestRemoteConfig:
     def test_reads_addr_from_env(self, tmp_path: Path):
-        with patch.dict("os.environ", {"CQ_ADDR": "http://localhost:8742"}):
+        with patch.dict("os.environ", {env.ADDR: "http://localhost:8742"}):
             c = Client(local_db_path=tmp_path / "test.db")
             assert c.addr == "http://localhost:8742"
             c.close()
 
     def test_constructor_addr_takes_precedence(self, tmp_path: Path):
-        with patch.dict("os.environ", {"CQ_ADDR": "http://env-addr"}):
+        with patch.dict("os.environ", {env.ADDR: "http://env-addr"}):
             c = Client(
                 addr="http://explicit-addr",
                 local_db_path=tmp_path / "test.db",
@@ -495,7 +496,7 @@ class TestRemoteConfig:
 
     def test_reads_db_path_from_env(self, tmp_path: Path):
         db = tmp_path / "custom.db"
-        with patch.dict("os.environ", {"CQ_LOCAL_DB_PATH": str(db)}):
+        with patch.dict("os.environ", {env.LOCAL_DB_PATH: str(db)}):
             c = Client()
             assert c._store.db_path == db
             c.close()
@@ -523,7 +524,7 @@ class TestStoreSelection:
 
     def test_injected_store_takes_precedence(self, tmp_path: Path) -> None:
         injected = InMemoryStore()
-        with patch.dict("os.environ", {"CQ_LOCAL_DATABASE_URL": f"sqlite://{tmp_path / 'url.db'}"}):
+        with patch.dict("os.environ", {env.LOCAL_DATABASE_URL: f"sqlite://{tmp_path / 'url.db'}"}):
             c = Client(local_db_path=tmp_path / "ignored.db", store=injected)
             assert c._store is injected
             c.close()
@@ -537,7 +538,7 @@ class TestStoreSelection:
 
     def test_database_url_env_selects_sqlite_store(self, tmp_path: Path) -> None:
         db = tmp_path / "from-url.db"
-        with patch.dict("os.environ", {"CQ_LOCAL_DATABASE_URL": f"sqlite://{db}"}):
+        with patch.dict("os.environ", {env.LOCAL_DATABASE_URL: f"sqlite://{db}"}):
             c = Client()
             assert isinstance(c._store, SqliteStore)
             assert c._store.db_path == db
@@ -545,7 +546,7 @@ class TestStoreSelection:
 
     def test_database_url_env_takes_precedence_over_db_path(self, tmp_path: Path) -> None:
         url_db = tmp_path / "url.db"
-        with patch.dict("os.environ", {"CQ_LOCAL_DATABASE_URL": f"sqlite://{url_db}"}):
+        with patch.dict("os.environ", {env.LOCAL_DATABASE_URL: f"sqlite://{url_db}"}):
             c = Client(local_db_path=tmp_path / "path.db")
             assert isinstance(c._store, SqliteStore)
             assert c._store.db_path == url_db
