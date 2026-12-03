@@ -8,6 +8,8 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/mozilla-ai/cq/sdk/go/env"
+
 	"github.com/mozilla-ai/cq/cli/internal/auth"
 	"github.com/mozilla-ai/cq/cli/internal/credstore"
 )
@@ -30,7 +32,7 @@ Notes:
 
   * Long-lived API keys are not part of this flow. Set %s for
     data-plane commands like cq propose / cq query.`,
-	envVarAPIKey,
+	env.APIKey,
 )
 
 // authLogoutLongDoc is the help text shown for "cq auth logout".
@@ -54,7 +56,7 @@ credentials.
 
 Long-lived API keys for data-plane commands are configured separately
 via the %s environment variable; cq auth never stores or prints them.`,
-	envVarAPIKey,
+	env.APIKey,
 )
 
 // authProvidersLongDoc is the help text shown for "cq auth providers".
@@ -312,7 +314,7 @@ func newAuthStatusCmd(cfg authOptions) *cobra.Command {
 // Subcommands: login, providers, and logout --revoke need a real URL.
 func requireAuthAddr() (string, error) {
 	if flagAddr == "" {
-		return "", fmt.Errorf("no platform address configured. Set %s or pass --addr", envVarAddr)
+		return "", fmt.Errorf("no platform address configured. Set %s or pass --addr", env.Addr)
 	}
 
 	return flagAddr, nil

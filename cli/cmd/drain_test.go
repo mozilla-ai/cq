@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/mozilla-ai/cq/sdk/go/env"
 )
 
 func TestDrainNoRemote(t *testing.T) {
@@ -149,7 +151,7 @@ func TestDrainAddrFromEnv(t *testing.T) {
 	testSetup(t)
 
 	// Simulate InitFlags having resolved the env var into flagAddr.
-	t.Setenv(envVarAddr, "http://env-addr:8742")
+	t.Setenv(env.Addr, "http://env-addr:8742")
 	setFlag(t, &flagAddr, "http://env-addr:8742")
 
 	// Client should be created with the env-derived addr.
@@ -173,7 +175,7 @@ func TestDrainAddrFlagOverridesEnv(t *testing.T) {
 	require.NoError(t, propose.Execute())
 
 	// Env says one thing, but the flag (simulating --addr) says another.
-	t.Setenv(envVarAddr, "http://env-addr:8742")
+	t.Setenv(env.Addr, "http://env-addr:8742")
 	var pushCount int
 	withFakeRemote(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/v1/knowledge" && r.Method == "POST" {

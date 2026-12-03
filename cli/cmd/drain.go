@@ -7,6 +7,7 @@ import (
 	"github.com/spf13/cobra"
 
 	cq "github.com/mozilla-ai/cq/sdk/go"
+	"github.com/mozilla-ai/cq/sdk/go/env"
 )
 
 // NewDrainCmd returns the drain command.
@@ -39,7 +40,7 @@ func NewDrainCmd() *cobra.Command {
 			defer func() { _ = c.Close() }()
 
 			if !c.HasRemote() {
-				return fmt.Errorf("no remote API configured (set %s or use --addr)", envVarAddr)
+				return fmt.Errorf("no remote API configured (set %s or use --addr)", env.Addr)
 			}
 
 			if dryRun {

@@ -8,6 +8,8 @@ import (
 
 	"github.com/spf13/pflag"
 	"github.com/stretchr/testify/require"
+
+	"github.com/mozilla-ai/cq/sdk/go/env"
 )
 
 func TestInitFlagsRegistersAllFlags(t *testing.T) {
@@ -30,7 +32,7 @@ func TestInitFlagsTimeoutUsesZeroSentinelDefault(t *testing.T) {
 	// cliTimeout. Because 0 is the zero value for a duration, pflag suppresses a
 	// misleading "(default 0s)"; the real default is documented in the usage.
 	require.Equal(t, "0s", f.DefValue)
-	require.Contains(t, f.Usage, envVarTimeout)
+	require.Contains(t, f.Usage, env.Timeout)
 	require.Contains(t, f.Usage, "default "+defaultCLITimeout.String())
 	require.NotContains(t, fs.FlagUsages(), "(default 0s)")
 }
@@ -80,12 +82,12 @@ func TestCLITimeout(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv(envVarTimeout, tc.env)
+			t.Setenv(env.Timeout, tc.env)
 			setFlag(t, &flagTimeout, tc.flag)
 
 			got, err := cliTimeout()
 			if tc.wantErr {
-				require.ErrorContains(t, err, envVarTimeout)
+				require.ErrorContains(t, err, env.Timeout)
 				require.ErrorContains(t, err, tc.env)
 				return
 			}
@@ -97,9 +99,9 @@ func TestCLITimeout(t *testing.T) {
 }
 
 func TestInitFlagsDefaultsFromEnv(t *testing.T) {
-	t.Setenv(envVarAddr, "http://test:8742")
-	t.Setenv(envVarAPIKey, "test-key")
-	t.Setenv(envVarDBPath, "/tmp/test.db")
+	t.Setenv(env.Addr, "http://test:8742")
+	t.Setenv(env.APIKey, "test-key")
+	t.Setenv(env.LocalDBPath, "/tmp/test.db")
 
 	fs := pflag.NewFlagSet("test", pflag.ContinueOnError)
 	InitFlags(fs)
@@ -110,9 +112,9 @@ func TestInitFlagsDefaultsFromEnv(t *testing.T) {
 }
 
 func TestInitFlagsEmptyWhenEnvUnset(t *testing.T) {
-	t.Setenv(envVarAddr, "")
-	t.Setenv(envVarAPIKey, "")
-	t.Setenv(envVarDBPath, "")
+	t.Setenv(env.Addr, "")
+	t.Setenv(env.APIKey, "")
+	t.Setenv(env.LocalDBPath, "")
 
 	fs := pflag.NewFlagSet("test", pflag.ContinueOnError)
 	InitFlags(fs)
@@ -149,8 +151,8 @@ func TestNewCLIClientRespectsAPIKey(t *testing.T) {
 }
 
 func TestConfigDir_CQOverrideTakesPriority(t *testing.T) {
-	t.Setenv(envVarConfigDir, "/explicit/override")
-	t.Setenv(envVarXDGConfigHome, "/xdg/path")
+	t.Setenv(env.ConfigDir, "/explicit/override")
+	t.Setenv(env.XDGConfigHome, "/xdg/path")
 	t.Setenv("HOME", "/home/user")
 
 	got, err := configDir()
@@ -159,8 +161,8 @@ func TestConfigDir_CQOverrideTakesPriority(t *testing.T) {
 }
 
 func TestConfigDir_FallsBackToXDGConfigHome(t *testing.T) {
-	t.Setenv(envVarConfigDir, "")
-	t.Setenv(envVarXDGConfigHome, "/xdg/path")
+	t.Setenv(env.ConfigDir, "")
+	t.Setenv(env.XDGConfigHome, "/xdg/path")
 	t.Setenv("HOME", "/home/user")
 
 	got, err := configDir()
@@ -169,8 +171,8 @@ func TestConfigDir_FallsBackToXDGConfigHome(t *testing.T) {
 }
 
 func TestConfigDir_IgnoresRelativeXDGConfigHome(t *testing.T) {
-	t.Setenv(envVarConfigDir, "")
-	t.Setenv(envVarXDGConfigHome, "relative/path")
+	t.Setenv(env.ConfigDir, "")
+	t.Setenv(env.XDGConfigHome, "relative/path")
 	t.Setenv("HOME", "/home/user")
 
 	got, err := configDir()
@@ -179,8 +181,8 @@ func TestConfigDir_IgnoresRelativeXDGConfigHome(t *testing.T) {
 }
 
 func TestConfigDir_FallsBackToHomeConfig(t *testing.T) {
-	t.Setenv(envVarConfigDir, "")
-	t.Setenv(envVarXDGConfigHome, "")
+	t.Setenv(env.ConfigDir, "")
+	t.Setenv(env.XDGConfigHome, "")
 	t.Setenv("HOME", "/home/user")
 
 	got, err := configDir()
