@@ -89,7 +89,8 @@ The CLI works out of the box in local-only mode with no configuration.
 
 | Variable           | Flag          | Description                        | Default                        |
 |--------------------|---------------|------------------------------------|--------------------------------|
-| `CQ_ADDR`          | `--addr`      | Remote cq API address              | None (local-only)              |
+| `CQ_ADDR`          | `--addr`      | Remote cq API address, including the scheme | None (local-only)   |
+| `CQ_INSECURE_CONNECTION` | `--insecure-connection` | Allow plain `http` to a host on the network | `false` |
 | `CQ_API_KEY`       | `--api-key`   | API key (data-plane, long-lived)   | None                           |
 | `CQ_LOCAL_DATABASE_URL` |          | Local store connection URL (e.g. `sqlite:///abs/path/local.db`) | None (falls back to `CQ_LOCAL_DB_PATH`) |
 | `CQ_LOCAL_DB_PATH` | `--db-path`   | Local SQLite path                  | `~/.local/share/cq/local.db`   |
@@ -112,14 +113,14 @@ cq auth login github
 # Inspect the current sign-in state.
 cq auth status
 
-# Clear locally-stored credentials.
-cq auth logout
+# Clear the credentials held for one node.
+cq auth logout --addr https://cq.example.com
 
 # Revoke server session first, then clear local credentials.
-cq auth logout --revoke
+cq auth logout --addr https://cq.example.com --revoke
 
 # Revoke all server sessions/devices, then clear local credentials.
-cq auth logout --revoke --all-devices
+cq auth logout --addr https://cq.example.com --revoke --all-devices
 ```
 
 `cq auth` requires `CQ_ADDR` (or `--addr`) for networked commands.
@@ -130,6 +131,24 @@ cq auth logout --revoke --all-devices
 - `--revoke --all-devices`: request logout across all devices
 
 If server revocation fails (other than an already-invalid session), local credentials are kept so you can retry.
+
+### One sign-in per node
+
+Credentials are held against the node that issued them, so you can be signed in to several nodes at once. A stored token is only ever retrieved for the node it was issued for: pointing cq at a different node does not hand it that node's credentials, it reports that you are not signed in there.
+
+The request itself goes to the API base URL the node publishes through the discovery protocol, which the node chooses. cq checks that destination before sending anything, but it does not require the node to keep the credential on its own hostname.
+
+`cq auth status` reports the node named by `--addr` or `CQ_ADDR`. With neither set it reports every node you are signed in to.
+
+`cq auth logout` clears the credentials held for one node, named by `--addr` or `CQ_ADDR`. With neither set it clears the only node you are signed in to, or names the candidates when there is more than one.
+
+### Unencrypted connections are refused
+
+cq will not use an unencrypted connection to a host on the network. A node address using `https` is accepted, and so is plain `http` to a loopback host such as `http://localhost:3000`, because that request reaches no network.
+
+Plain `http` to any other host puts whatever the request carries on the wire in clear text, so cq refuses it. The check runs twice: against the address you typed, before the discovery document is fetched, and again against the API base URL that document publishes. The node chooses the second one, and that is where a credential would actually go. Each redirect is checked the same way, so a node cannot redirect a request onto an unencrypted connection.
+
+Pass `--insecure-connection`, or set `CQ_INSECURE_CONNECTION=true`, to allow it anyway. Do that only on a network you trust.
 
 ### Authentication vs API keys
 

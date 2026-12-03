@@ -54,8 +54,9 @@ The client works out of the box in local-only mode with no configuration.
 
 | Variable              | Description                                                       | Default                       |
 |-----------------------|-------------------------------------------------------------------|-------------------------------|
-| `CQ_ADDR`             | Remote cq API address                                             | None (local-only)             |
+| `CQ_ADDR`             | Remote cq API address, including the scheme                       | None (local-only)             |
 | `CQ_API_KEY`          | API key for the remote API                                        | None                          |
+| `CQ_INSECURE_CONNECTION` | Allow plain `http` to a host on the network   | `false`                       |
 | `CQ_LOCAL_DATABASE_URL` | Local store connection URL (e.g. `sqlite:///abs/path/local.db`) | None (falls back to `CQ_LOCAL_DB_PATH`) |
 | `CQ_LOCAL_DB_PATH`    | Local SQLite file path                                            | `$XDG_DATA_HOME/cq/local.db` |
 | `XDG_DATA_HOME`       | Base directory for the default database path ([XDG spec](https://specifications.freedesktop.org/basedir/latest/)) | `~/.local/share` |
