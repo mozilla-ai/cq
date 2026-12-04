@@ -90,7 +90,8 @@ cq works out of the box in local-only mode with no configuration. Set environmen
 | Variable | Required | Default | Purpose |
 |----------|----------|---------|---------|
 | `CQ_LOCAL_DB_PATH` | No | `~/.local/share/cq/local.db` | Path to the local SQLite database (follows [XDG Base Directory spec](https://specifications.freedesktop.org/basedir/latest/); respects `$XDG_DATA_HOME`) |
-| `CQ_ADDR` | No | *(disabled)* | Remote API URL. Set to enable remote sync (e.g. `http://localhost:3000`) |
+| `CQ_ADDR` | No | *(disabled)* | Remote API URL, including the scheme. Set to enable remote sync (e.g. `http://localhost:3000`) |
+| `CQ_INSECURE_CONNECTION` | No | `false` | Allow plain `http` to a host on the network. Not needed for `localhost`, which is already allowed |
 | `CQ_API_KEY` | When remote configured | — | API key for remote API write operations (`propose`, `confirm`, `flag`) |
 
 ### Self-hosted server

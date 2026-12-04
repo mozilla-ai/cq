@@ -104,8 +104,9 @@ Whichever option you use, set these environment variables for your AI coding ass
 
 | Variable     | Description                                                                                                                                                        |
 |--------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `CQ_ADDR`    | Remote API URL. Use `https://cq.exchange` for the hosted service, or your server's URL if self-hosting.                                                           |
+| `CQ_ADDR`    | Remote API URL, including the scheme. Use `https://cq.exchange` for the hosted service, or your server's URL if self-hosting.                                                           |
 | `CQ_API_KEY` | API key for operations that need a caller identity (`propose`, `confirm`, `flag`, `revoke`, `list`); optional for anonymous reads (`query`, `status`). Generated in the server's UI dashboard. |
+| `CQ_INSECURE_CONNECTION` | Set to `true` to allow plain `http` to a host on the network. cq refuses that by default; `https` and plain `http` to a loopback host need no opt-in. |
 
 For how to set these in each host (Claude, Codex, Copilot, Cursor, Devin Desktop, OpenCode, Pi), see [Installation → Connect to a remote cq server](docs/install.md#connect-to-a-remote-cq-server).
 

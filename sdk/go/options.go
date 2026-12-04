@@ -7,6 +7,9 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/mozilla-ai/cq/sdk/go/env"
+	"github.com/mozilla-ai/cq/sdk/go/node"
 )
 
 // defaultClientTimeout is the HTTP request timeout used when no override is provided.
@@ -21,6 +24,12 @@ type clientConfig struct {
 	store       Store
 	timeout     time.Duration
 	logger      *slog.Logger
+
+	// connection decides whether a request may cross a connection.
+	connection node.ConnectionPolicy
+
+	// transportOpts accumulate the connection policy inputs before the policy is built.
+	connectionOpts []node.ConnectionOption
 }
 
 // ClientOption configures a Client.
@@ -65,6 +74,16 @@ func WithAPIKey(key string) ClientOption {
 		}
 
 		c.apiKey = key // pragma: allowlist secret
+		return nil
+	}
+}
+
+// WithInsecureConnection permits a credential to cross plain http to a host on the network,
+// which sends it in clear text.
+func WithInsecureConnection() ClientOption {
+	return func(c *clientConfig) error {
+		c.connectionOpts = append(c.connectionOpts, node.WithInsecureConnection())
+
 		return nil
 	}
 }
@@ -149,7 +168,7 @@ func defaultLocalDBPath() (string, error) {
 	}
 
 	var dataHome string
-	if xdg := os.Getenv("XDG_DATA_HOME"); xdg != "" && filepath.IsAbs(xdg) {
+	if xdg := os.Getenv(env.XDGDataHome); xdg != "" && filepath.IsAbs(xdg) {
 		dataHome = xdg
 	} else {
 		dataHome = filepath.Join(home, ".local", "share")
@@ -177,19 +196,19 @@ func expandHome(path string) (string, error) {
 func resolveConfig(opts ...ClientOption) (*clientConfig, error) {
 	cfg := defaultConfig()
 
-	if v := os.Getenv("CQ_ADDR"); v != "" {
+	if v := os.Getenv(env.Addr); v != "" {
 		cfg.addr = v
 	}
 
-	if v := os.Getenv("CQ_API_KEY"); v != "" {
+	if v := os.Getenv(env.APIKey); v != "" {
 		cfg.apiKey = v
 	}
 
-	if v := os.Getenv("CQ_LOCAL_DATABASE_URL"); v != "" {
+	if v := os.Getenv(env.LocalDatabaseURL); v != "" {
 		cfg.localDBURL = v
 	}
 
-	if v := os.Getenv("CQ_LOCAL_DB_PATH"); v != "" {
+	if v := os.Getenv(env.LocalDBPath); v != "" {
 		expanded, err := expandHome(v)
 		if err != nil {
 			return nil, err
@@ -215,6 +234,13 @@ func resolveConfig(opts ...ClientOption) (*clientConfig, error) {
 
 		cfg.localDBPath = path
 	}
+
+	connection, err := node.NewConnectionPolicy(cfg.connectionOpts...)
+	if err != nil {
+		return nil, err
+	}
+
+	cfg.connection = connection
 
 	return &cfg, nil
 }

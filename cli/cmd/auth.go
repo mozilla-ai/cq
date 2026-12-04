@@ -8,6 +8,9 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/mozilla-ai/cq/sdk/go/env"
+	"github.com/mozilla-ai/cq/sdk/go/node"
+
 	"github.com/mozilla-ai/cq/cli/internal/auth"
 	"github.com/mozilla-ai/cq/cli/internal/credstore"
 )
@@ -30,20 +33,26 @@ Notes:
 
   * Long-lived API keys are not part of this flow. Set %s for
     data-plane commands like cq propose / cq query.`,
-	envVarAPIKey,
+	env.APIKey,
 )
 
 // authLogoutLongDoc is the help text shown for "cq auth logout".
-var authLogoutLongDoc = `Clear locally-stored sign-in credentials.
+var authLogoutLongDoc = fmt.Sprintf(`Clear the sign-in credentials held for one node.
+
+Credentials are held per node, so logout clears the node named by --addr
+or %s. With neither set it clears the only node you are signed in
+to, or names the candidates when there is more than one.
 
 By default, this command is local-only: it removes the session JWT and
-cached identity from the credential store.
+cached identity held for that node.
 
 When configured, logout can also request server-side session revocation
 before local credentials are cleared.
 
 If server revocation fails for reasons other than an already-invalid
-session, local credentials are left intact so you can retry.`
+session, local credentials are left intact so you can retry.`,
+	env.Addr,
+)
 
 // authLongDoc is the help text shown for the "cq auth" parent command.
 var authLongDoc = fmt.Sprintf(`Manage interactive sign-in for the cq platform.
@@ -54,7 +63,7 @@ credentials.
 
 Long-lived API keys for data-plane commands are configured separately
 via the %s environment variable; cq auth never stores or prints them.`,
-	envVarAPIKey,
+	env.APIKey,
 )
 
 // authProvidersLongDoc is the help text shown for "cq auth providers".
@@ -64,17 +73,20 @@ Output is one machine-readable provider name per line, ready to be passed
 straight to "cq auth login" or piped into another command.`
 
 // authStatusLongDoc is the help text shown for "cq auth status".
-var authStatusLongDoc = `Show the current sign-in state.
+var authStatusLongDoc = fmt.Sprintf(`Show the current sign-in state.
 
-Reports the configured server, the cached identity from the last
-sign-in, and the session expiry when known. Exits non-zero when no
-credentials are stored, so shell scripts can gate on sign-in:
+Reports the node, the cached identity from the last sign-in, and the
+session expiry when known. With neither --addr nor %s set, reports
+every node you are signed in to. Exits non-zero when no credentials are
+stored, so shell scripts can gate on sign-in:
 
     cq auth status >/dev/null || cq auth login github
 
 This command is local-only and does not contact the platform; the
 session's actual validity is observed when you run a control-plane
-command.`
+command.`,
+	env.Addr,
+)
 
 // authOptions holds the resolved configuration for the auth command
 // tree. Callers configure it indirectly by passing AuthOption values
@@ -86,7 +98,7 @@ type authOptions struct {
 
 	// newClient builds the platform HTTP client used by the
 	// subcommands.
-	newClient func(addr string) auth.Client
+	newClient func(addr node.Addr, policy node.ConnectionPolicy) auth.Client
 }
 
 // AuthOption configures NewAuthCmd. Options are applied left-to-right
@@ -132,7 +144,7 @@ func NewAuthCmd(opts ...AuthOption) *cobra.Command {
 // WithAuthClient overrides how the auth subcommands obtain their
 // platform HTTP client. Production callers do not need this; it is
 // supplied so cobra-level tests can substitute a stub.
-func WithAuthClient(fn func(addr string) auth.Client) AuthOption {
+func WithAuthClient(fn func(addr node.Addr, policy node.ConnectionPolicy) auth.Client) AuthOption {
 	return func(o *authOptions) { o.newClient = fn }
 }
 
@@ -157,7 +169,7 @@ func newAuthLoginCmd(cfg authOptions) *cobra.Command {
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			addr, err := requireAuthAddr()
+			nodeCfg, err := requireNodeConfig()
 			if err != nil {
 				return err
 			}
@@ -169,8 +181,9 @@ func newAuthLoginCmd(cfg authOptions) *cobra.Command {
 
 			return auth.Login(cmd.Context(), auth.LoginConfig{
 				Provider: strings.ToLower(strings.TrimSpace(args[0])),
-				Client:   cfg.newClient(addr),
+				Client:   cfg.newClient(nodeCfg.addr, nodeCfg.connection),
 				Store:    store,
+				Node:     nodeCfg.addr,
 				In:       cmd.InOrStdin(),
 				Out:      cmd.OutOrStdout(),
 			})
@@ -195,14 +208,9 @@ func newAuthLogoutCmd(cfg authOptions) *cobra.Command {
 				return errors.New("--all-devices requires --revoke")
 			}
 
-			var client auth.Client
-			if revoke {
-				addr, err := requireAuthAddr()
-				if err != nil {
-					return err
-				}
-
-				client = cfg.newClient(addr)
+			nodeCfg, err := newNodeConfig()
+			if err != nil {
+				return err
 			}
 
 			store, err := cfg.newStore()
@@ -210,8 +218,31 @@ func newAuthLogoutCmd(cfg authOptions) *cobra.Command {
 				return fmt.Errorf("opening credential store: %w", err)
 			}
 
+			nodes, err := nodeCfg.nodesIn(store)
+			if err != nil {
+				return err
+			}
+
+			// Signing out of nothing is what the user asked for, so it is not an error and does not need an address.
+			if len(nodes) == 0 {
+				_, _ = fmt.Fprintln(cmd.OutOrStdout(), "Signed out (local credentials already absent).")
+
+				return nil
+			}
+
+			addr, err := onlyNode(nodes)
+			if err != nil {
+				return err
+			}
+
+			var client auth.Client
+			if revoke {
+				client = cfg.newClient(addr, nodeCfg.connection)
+			}
+
 			return auth.Logout(cmd.Context(), auth.LogoutConfig{
 				Store:      store,
+				Node:       addr,
 				Client:     client,
 				Revoke:     revoke,
 				AllDevices: allDevices,
@@ -247,12 +278,12 @@ func newAuthProvidersCmd(cfg authOptions) *cobra.Command {
 		Long:  authProvidersLongDoc,
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			addr, err := requireAuthAddr()
+			nodeCfg, err := requireNodeConfig()
 			if err != nil {
 				return err
 			}
 
-			providers, err := cfg.newClient(addr).OAuthProviders(cmd.Context())
+			providers, err := cfg.newClient(nodeCfg.addr, nodeCfg.connection).OAuthProviders(cmd.Context())
 			if err != nil {
 				return fmt.Errorf("fetching providers: %w", err)
 			}
@@ -284,17 +315,27 @@ func newAuthStatusCmd(cfg authOptions) *cobra.Command {
 		Long:  authStatusLongDoc,
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			nodeCfg, err := newNodeConfig()
+			if err != nil {
+				return err
+			}
+
 			store, err := cfg.newStore()
 			if err != nil {
 				return fmt.Errorf("opening credential store: %w", err)
 			}
 
-			err = auth.Status(cmd.Context(), auth.StatusConfig{
-				Store:  store,
-				Server: flagAddr,
-				Out:    cmd.OutOrStdout(),
+			sessions, err := store.Load()
+			if err != nil {
+				return fmt.Errorf("loading credentials: %w", err)
+			}
+
+			err = auth.Status(auth.StatusConfig{
+				Sessions: sessions,
+				Nodes:    nodeCfg.listed(sessions),
+				Out:      cmd.OutOrStdout(),
 			})
-			if errors.Is(err, credstore.ErrNotFound) {
+			if errors.Is(err, auth.ErrNotSignedIn) {
 				// auth.Status already wrote a user-friendly message;
 				// suppress cobra's default error rendering and let the
 				// non-zero exit do the talking for shell scripts.
@@ -305,15 +346,4 @@ func newAuthStatusCmd(cfg authOptions) *cobra.Command {
 			return err
 		},
 	}
-}
-
-// requireAuthAddr returns the effective platform address from --addr
-// or the environment, erroring if neither is configured.
-// Subcommands: login, providers, and logout --revoke need a real URL.
-func requireAuthAddr() (string, error) {
-	if flagAddr == "" {
-		return "", fmt.Errorf("no platform address configured. Set %s or pass --addr", envVarAddr)
-	}
-
-	return flagAddr, nil
 }

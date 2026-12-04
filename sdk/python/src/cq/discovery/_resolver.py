@@ -29,6 +29,7 @@ from urllib.parse import urlparse, urlunparse
 import httpx
 from pydantic import ValidationError
 
+from ..node import ConnectionPolicy
 from ._cache import Cache
 from ._types import (
     DEFAULT_API_PATH,
@@ -87,6 +88,7 @@ class Resolver:
         cache_dir: Path | None,
         http_client: httpx.Client | None = None,
         logger: logging.Logger | None = None,
+        connection: ConnectionPolicy | None = None,
     ) -> None:
         """Build a Resolver with the given on-disk cache location and HTTP transport.
 
@@ -102,6 +104,7 @@ class Resolver:
         self._http: httpx.Client = http_client if http_client is not None else httpx.Client(timeout=_DEFAULT_TIMEOUT)
         self._owns_http: bool = http_client is None
         self._logger = logger if logger is not None else _DEFAULT_LOGGER
+        self._connection = connection if connection is not None else ConnectionPolicy()
         self._lock = threading.Lock()
         self._mem: dict[str, NodeInfo] = {}
         self._inflight: dict[str, concurrent.futures.Future[NodeInfo]] = {}
@@ -122,6 +125,29 @@ class Resolver:
         self.close()
 
     def resolve(self, addr: str) -> NodeInfo:
+        """Return the NodeInfo for addr, refusing any connection the policy does not permit.
+
+        The address is judged before the document is fetched, because the document names where a request is sent.
+        It is trusted only when it was itself fetched over a connection the policy permits.
+        The published API base URL is judged on the way out, so a cached document is judged under the policy in force
+        now.
+
+        Args:
+            addr: The node address to resolve.
+
+        Returns:
+            The node information published at addr.
+
+        Raises:
+            InsecureConnectionError: If the policy refuses either connection.
+            DiscoveryError: If the document cannot be fetched or read.
+        """
+        self._connection.check_url(addr)
+        info = self._resolve_cached(addr)
+        self._connection.check_url(info.api_base_url)
+        return info
+
+    def _resolve_cached(self, addr: str) -> NodeInfo:
         """Return the NodeInfo for addr, probing the network only when no cached entry is available.
 
         Trailing slashes in addr are normalized away before lookup so

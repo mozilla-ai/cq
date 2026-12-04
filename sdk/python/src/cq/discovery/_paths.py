@@ -8,6 +8,8 @@ import logging
 import os
 from pathlib import Path
 
+from .. import env
+
 _LOGGER = logging.getLogger("cq.discovery")
 
 
@@ -25,7 +27,7 @@ def default_cache_dir() -> Path | None:
     diverges only in surfacing the misconfiguration via a warning log instead of a returned error,
     so callers wire one consistent disable signal.
     """
-    xdg = os.environ.get("XDG_CACHE_HOME")
+    xdg = os.environ.get(env.XDG_CACHE_HOME)
     if xdg is not None:
         trimmed = xdg.strip()
         if trimmed:
