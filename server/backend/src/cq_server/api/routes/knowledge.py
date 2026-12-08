@@ -92,7 +92,7 @@ async def flag_unit(
     ``created_by`` is excluded to avoid exposing proposer identity through
     API responses until explicit attribution opt-in exists.
     """
-    return await knowledge.flag(unit_id, request.reason)
+    return await knowledge.flag(unit_id, request.reason, duplicate_of=request.duplicate_of)
 
 
 @router.get("/stats")
