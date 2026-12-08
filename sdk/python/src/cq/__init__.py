@@ -15,6 +15,7 @@ from .models import (
     Tier,
     create_knowledge_unit,
 )
+from .node import InsecureConnectionError
 from .reflect import Candidate, DefaultReflector, Reflector, ReflectResult
 from .scoring import apply_confirmation, apply_flag, calculate_relevance
 from .store import (
@@ -43,6 +44,7 @@ __all__ = [
     "Flag",
     "FlagReason",
     "InMemoryStore",
+    "InsecureConnectionError",
     "Insight",
     "KnowledgeUnit",
     "ListResult",

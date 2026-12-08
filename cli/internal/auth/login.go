@@ -8,6 +8,8 @@ import (
 	"io"
 	"time"
 
+	"github.com/mozilla-ai/cq/sdk/go/node"
+
 	"github.com/mozilla-ai/cq/cli/internal/credstore"
 )
 
@@ -32,6 +34,9 @@ type LoginConfig struct {
 
 	// Store persists the resulting session JWT and identity.
 	Store credstore.Store
+
+	// Node is the node signed in to, which the credentials are stored against.
+	Node node.Addr
 
 	// In is the source of interactive input during the sign-in prompt
 	// and onboarding.
@@ -143,6 +148,10 @@ func Login(ctx context.Context, c LoginConfig) error {
 		return fmt.Errorf("exchanging code for token: %w", err)
 	}
 
+	if jwt == "" {
+		return errors.New("auth: the platform returned no session token")
+	}
+
 	user, err := c.Client.Me(ctx, jwt)
 	if err != nil {
 		return fmt.Errorf("fetching user profile: %w", err)
@@ -157,7 +166,7 @@ func Login(ctx context.Context, c LoginConfig) error {
 		}
 	}
 
-	if err := c.Store.Save(credstore.Credentials{
+	if err := c.Store.Save(c.Node, credstore.Credentials{
 		SessionJWT: jwt,
 		Username:   user.Username,
 	}); err != nil {

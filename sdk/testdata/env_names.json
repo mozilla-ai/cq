@@ -1,0 +1,16 @@
+{
+  "comment": "The environment variables cq reads. Both SDKs assert their own env module against this list, so a variable added to one is added to the other.",
+  "names": [
+    "CQ_ADDR",
+    "CQ_API_KEY",
+    "CQ_CONFIG_DIR",
+    "CQ_INSECURE_CONNECTION",
+    "CQ_INSTALL_BINARY",
+    "CQ_LOCAL_DATABASE_URL",
+    "CQ_LOCAL_DB_PATH",
+    "CQ_TIMEOUT",
+    "XDG_CACHE_HOME",
+    "XDG_CONFIG_HOME",
+    "XDG_DATA_HOME"
+  ]
+}

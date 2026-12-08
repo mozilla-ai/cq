@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 import httpx
 import pytest
 
+from cq import env
 from cq.client import Client, FallbackError, RemoteError
 from cq.models import FlagReason, Insight, ReviewStatus, Tier, create_knowledge_unit
 from cq.store import (
@@ -479,35 +480,35 @@ class TestFullLifecycle:
 
 class TestRemoteConfig:
     def test_reads_addr_from_env(self, tmp_path: Path):
-        with patch.dict("os.environ", {"CQ_ADDR": "http://localhost:8742"}):
+        with patch.dict("os.environ", {env.ADDR: "http://localhost:8742"}):
             c = Client(local_db_path=tmp_path / "test.db")
             assert c.addr == "http://localhost:8742"
             c.close()
 
     def test_constructor_addr_takes_precedence(self, tmp_path: Path):
-        with patch.dict("os.environ", {"CQ_ADDR": "http://env-addr"}):
+        with patch.dict("os.environ", {env.ADDR: "https://env-addr"}):
             c = Client(
-                addr="http://explicit-addr",
+                addr="https://explicit-addr",
                 local_db_path=tmp_path / "test.db",
             )
-            assert c.addr == "http://explicit-addr"
+            assert c.addr == "https://explicit-addr"
             c.close()
 
     def test_reads_db_path_from_env(self, tmp_path: Path):
         db = tmp_path / "custom.db"
-        with patch.dict("os.environ", {"CQ_LOCAL_DB_PATH": str(db)}):
+        with patch.dict("os.environ", {env.LOCAL_DB_PATH: str(db)}):
             c = Client()
             assert c._store.db_path == db
             c.close()
 
     def test_default_timeout_used_when_not_specified(self, tmp_path: Path):
-        c = Client(addr="http://test-remote", local_db_path=tmp_path / "test.db")
+        c = Client(addr="https://test-remote", local_db_path=tmp_path / "test.db")
         assert c._http is not None
         assert c._http.timeout == httpx.Timeout(5.0)
         c.close()
 
     def test_custom_timeout_forwarded_to_http_client(self, tmp_path: Path):
-        c = Client(addr="http://test-remote", local_db_path=tmp_path / "test.db", timeout=15.0)
+        c = Client(addr="https://test-remote", local_db_path=tmp_path / "test.db", timeout=15.0)
         assert c._http is not None
         assert c._http.timeout == httpx.Timeout(15.0)
         c.close()
@@ -523,7 +524,7 @@ class TestStoreSelection:
 
     def test_injected_store_takes_precedence(self, tmp_path: Path) -> None:
         injected = InMemoryStore()
-        with patch.dict("os.environ", {"CQ_LOCAL_DATABASE_URL": f"sqlite://{tmp_path / 'url.db'}"}):
+        with patch.dict("os.environ", {env.LOCAL_DATABASE_URL: f"sqlite://{tmp_path / 'url.db'}"}):
             c = Client(local_db_path=tmp_path / "ignored.db", store=injected)
             assert c._store is injected
             c.close()
@@ -537,7 +538,7 @@ class TestStoreSelection:
 
     def test_database_url_env_selects_sqlite_store(self, tmp_path: Path) -> None:
         db = tmp_path / "from-url.db"
-        with patch.dict("os.environ", {"CQ_LOCAL_DATABASE_URL": f"sqlite://{db}"}):
+        with patch.dict("os.environ", {env.LOCAL_DATABASE_URL: f"sqlite://{db}"}):
             c = Client()
             assert isinstance(c._store, SqliteStore)
             assert c._store.db_path == db
@@ -545,7 +546,7 @@ class TestStoreSelection:
 
     def test_database_url_env_takes_precedence_over_db_path(self, tmp_path: Path) -> None:
         url_db = tmp_path / "url.db"
-        with patch.dict("os.environ", {"CQ_LOCAL_DATABASE_URL": f"sqlite://{url_db}"}):
+        with patch.dict("os.environ", {env.LOCAL_DATABASE_URL: f"sqlite://{url_db}"}):
             c = Client(local_db_path=tmp_path / "path.db")
             assert isinstance(c._store, SqliteStore)
             assert c._store.db_path == url_db
@@ -760,7 +761,7 @@ class TestRemoteIntegration:
             "tier": "private",
         }
         httpx_mock.add_response(
-            url=httpx.URL("http://test-remote/api/v1/knowledge", params={"domains": ["api"], "limit": "5"}),
+            url=httpx.URL("https://test-remote/api/v1/knowledge", params={"domains": ["api"], "limit": "5"}),
             json={"data": [remote_unit]},
         )
 
@@ -775,7 +776,7 @@ class TestRemoteIntegration:
         local_client.close()
 
         c = Client(
-            addr="http://test-remote",
+            addr="https://test-remote",
             local_db_path=tmp_path / "test.db",
         )
         result = c.query(["api"])
@@ -796,13 +797,13 @@ class TestRemoteIntegration:
         }
         httpx_mock.add_response(
             url=httpx.URL(
-                "http://test-remote/api/v1/knowledge",
+                "https://test-remote/api/v1/knowledge",
                 params={"domains": ["api"], "limit": "5", "languages": ["python"], "frameworks": ["django"]},
             ),
             json={"data": [remote_unit]},
         )
 
-        c = Client(addr="http://test-remote", local_db_path=tmp_path / "test.db")
+        c = Client(addr="https://test-remote", local_db_path=tmp_path / "test.db")
         result = c.query(["api"], languages=["python"], frameworks=["django"])
         assert result.source == "remote"
         assert len(result.units) == 1
@@ -819,13 +820,13 @@ class TestRemoteIntegration:
         }
         httpx_mock.add_response(
             url=httpx.URL(
-                "http://test-remote/api/v1/knowledge",
+                "https://test-remote/api/v1/knowledge",
                 params={"domains": ["api"], "limit": "5", "pattern": "api-client"},
             ),
             json={"data": [remote_unit]},
         )
 
-        c = Client(addr="http://test-remote", local_db_path=tmp_path / "test.db")
+        c = Client(addr="https://test-remote", local_db_path=tmp_path / "test.db")
         result = c.query(["api"], pattern="api-client")
         assert result.source == "remote"
         assert len(result.units) == 1
@@ -841,11 +842,11 @@ class TestRemoteIntegration:
             "tier": "private",
         }
         httpx_mock.add_response(
-            url=httpx.URL("http://test-remote/api/v1/knowledge", params={"domains": ["api"], "limit": "5"}),
+            url=httpx.URL("https://test-remote/api/v1/knowledge", params={"domains": ["api"], "limit": "5"}),
             json={"data": [remote_unit]},
         )
 
-        c = Client(addr="http://test-remote", local_db_path=tmp_path / "test.db")
+        c = Client(addr="https://test-remote", local_db_path=tmp_path / "test.db")
         result = c.query(["api"])
         assert result.source == "remote"
         assert len(result.units) == 1
@@ -855,11 +856,11 @@ class TestRemoteIntegration:
         """A server returning a bare JSON array (pre-envelope shape) must surface as a warning,
         not silently degrade to empty results."""
         httpx_mock.add_response(
-            url=httpx.URL("http://test-remote/api/v1/knowledge", params={"domains": ["api"], "limit": "5"}),
+            url=httpx.URL("https://test-remote/api/v1/knowledge", params={"domains": ["api"], "limit": "5"}),
             json=[{"id": "ku_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa99"}],
         )
 
-        c = Client(addr="http://test-remote", local_db_path=tmp_path / "test.db")
+        c = Client(addr="https://test-remote", local_db_path=tmp_path / "test.db")
         result = c.query(["api"])
         assert result.units == []
         assert any("envelope" in w or "data" in w for w in result.warnings)
@@ -868,11 +869,11 @@ class TestRemoteIntegration:
     def test_remote_query_warns_on_missing_data_key(self, tmp_path: Path, httpx_mock):
         """A server returning a JSON object without a ``data`` key must surface as a warning."""
         httpx_mock.add_response(
-            url=httpx.URL("http://test-remote/api/v1/knowledge", params={"domains": ["api"], "limit": "5"}),
+            url=httpx.URL("https://test-remote/api/v1/knowledge", params={"domains": ["api"], "limit": "5"}),
             json={"results": []},
         )
 
-        c = Client(addr="http://test-remote", local_db_path=tmp_path / "test.db")
+        c = Client(addr="https://test-remote", local_db_path=tmp_path / "test.db")
         result = c.query(["api"])
         assert result.units == []
         assert result.warnings, "missing data key should produce a warning"
@@ -881,11 +882,11 @@ class TestRemoteIntegration:
     def test_remote_query_warns_when_data_is_not_an_array(self, tmp_path: Path, httpx_mock):
         """An object in place of the data array must warn rather than read as no results."""
         httpx_mock.add_response(
-            url=httpx.URL("http://test-remote/api/v1/knowledge", params={"domains": ["api"], "limit": "5"}),
+            url=httpx.URL("https://test-remote/api/v1/knowledge", params={"domains": ["api"], "limit": "5"}),
             json={"data": {}},
         )
 
-        c = Client(addr="http://test-remote", local_db_path=tmp_path / "test.db")
+        c = Client(addr="https://test-remote", local_db_path=tmp_path / "test.db")
         result = c.query(["api"])
         assert result.units == []
         assert result.warnings, "a non-array data field should produce a warning"
@@ -901,7 +902,7 @@ class TestRemoteIntegration:
         }
         httpx_mock.add_response(json={"knowledge_unit": server_unit}, status_code=200)
 
-        c = Client(addr="http://test-remote", local_db_path=tmp_path / "test.db")
+        c = Client(addr="https://test-remote", local_db_path=tmp_path / "test.db")
         result = c.propose(summary="Remote only", detail="D", action="A", domains=["api"])
 
         assert result.id == "ku_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb01"
@@ -913,7 +914,7 @@ class TestRemoteIntegration:
         """When remote is unreachable, raise FallbackError with local_unit."""
         httpx_mock.add_exception(httpx.ConnectError("Connection refused"))
 
-        c = Client(addr="http://unreachable", local_db_path=tmp_path / "test.db")
+        c = Client(addr="https://unreachable", local_db_path=tmp_path / "test.db")
         with pytest.raises(FallbackError) as exc_info:
             c.propose(summary="Local fallback", detail="D", action="A", domains=["api"])
 
@@ -928,7 +929,7 @@ class TestRemoteIntegration:
         """When remote explicitly rejects, raise RemoteError and skip local."""
         httpx_mock.add_response(json={"detail": "bad request"}, status_code=400)
 
-        c = Client(addr="http://test-remote", local_db_path=tmp_path / "test.db")
+        c = Client(addr="https://test-remote", local_db_path=tmp_path / "test.db")
         with pytest.raises(RemoteError):
             c.propose(summary="Rejected", detail="D", action="A", domains=["api"])
 
@@ -939,7 +940,7 @@ class TestRemoteIntegration:
         """FallbackError exposes local_unit and chains __cause__ to the underlying error."""
         httpx_mock.add_response(json={"detail": "Invalid API key"}, status_code=401)
 
-        c = Client(addr="http://test-remote", local_db_path=tmp_path / "test.db")
+        c = Client(addr="https://test-remote", local_db_path=tmp_path / "test.db")
         with pytest.raises(FallbackError) as exc_info:
             c.propose(summary="Chain", detail="D", action="A", domains=["api"])
 
@@ -954,7 +955,7 @@ class TestRemoteIntegration:
         """When remote returns 401 or 403, raise FallbackError with local_unit."""
         httpx_mock.add_response(json={"detail": "Invalid API key"}, status_code=status_code)
 
-        c = Client(addr="http://test-remote", local_db_path=tmp_path / "test.db")
+        c = Client(addr="https://test-remote", local_db_path=tmp_path / "test.db")
         with pytest.raises(FallbackError) as exc_info:
             c.propose(summary="Auth fallback", detail="D", action="A", domains=["api"])
 
@@ -970,7 +971,7 @@ class TestRemoteIntegration:
         """When remote returns 5xx, raise FallbackError and persist the unit locally."""
         httpx_mock.add_response(json={"detail": "Upstream failure"}, status_code=status_code)
 
-        c = Client(addr="http://test-remote", local_db_path=tmp_path / "test.db")
+        c = Client(addr="https://test-remote", local_db_path=tmp_path / "test.db")
         with pytest.raises(FallbackError) as exc_info:
             c.propose(summary="Server fallback", detail="D", action="A", domains=["api"])
 
@@ -991,7 +992,7 @@ class TestRemoteIntegration:
 
         # Now open with remote configured; mock accepts the push.
         httpx_mock.add_response(json={}, status_code=200)
-        c = Client(addr="http://test-remote", local_db_path=tmp_path / "test.db")
+        c = Client(addr="https://test-remote", local_db_path=tmp_path / "test.db")
         result = c.drain()
 
         assert result.pushed == 1
@@ -1006,7 +1007,7 @@ class TestRemoteIntegration:
         c.close()
 
         httpx_mock.add_exception(httpx.ConnectError("Connection refused"))
-        c = Client(addr="http://unreachable", local_db_path=tmp_path / "test.db")
+        c = Client(addr="https://unreachable", local_db_path=tmp_path / "test.db")
         result = c.drain()
 
         assert result.pushed == 0
@@ -1020,7 +1021,7 @@ class TestRemoteIntegration:
         httpx_mock.add_exception(httpx.ConnectError("Connection refused"))
 
         c = Client(
-            addr="http://unreachable",
+            addr="https://unreachable",
             local_db_path=tmp_path / "test.db",
         )
         with pytest.raises(FallbackError):
@@ -1048,12 +1049,12 @@ class TestRemoteIntegration:
             "tier": "private",
         }
         httpx_mock.add_response(
-            url="http://test-remote/api/v1/knowledge/ku_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa01/confirmations",
+            url="https://test-remote/api/v1/knowledge/ku_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa01/confirmations",
             json={"knowledge_unit": confirmed_unit},
             status_code=201,
         )
 
-        c = Client(addr="http://test-remote", local_db_path=tmp_path / "test.db")
+        c = Client(addr="https://test-remote", local_db_path=tmp_path / "test.db")
         result = c.confirm("ku_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa01", tier=Tier.PRIVATE)
         assert result.id == "ku_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa01"
         assert result.evidence.confidence == pytest.approx(0.6)
@@ -1071,12 +1072,12 @@ class TestRemoteIntegration:
             "tier": "private",
         }
         httpx_mock.add_response(
-            url="http://test-remote/api/v1/knowledge/ku_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa01/flags",
+            url="https://test-remote/api/v1/knowledge/ku_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa01/flags",
             json={"knowledge_unit": flagged_unit},
             status_code=201,
         )
 
-        c = Client(addr="http://test-remote", local_db_path=tmp_path / "test.db")
+        c = Client(addr="https://test-remote", local_db_path=tmp_path / "test.db")
         result = c.flag("ku_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa01", FlagReason.STALE, tier=Tier.PRIVATE)
         assert result.id == "ku_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa01"
         assert result.evidence.confidence == pytest.approx(0.35)
@@ -1087,7 +1088,7 @@ class TestRemoteIntegration:
         """confirm() raises RemoteError when remote rejects a non-local unit."""
         httpx_mock.add_response(json={"detail": "not found"}, status_code=404)
 
-        c = Client(addr="http://test-remote", local_db_path=tmp_path / "test.db")
+        c = Client(addr="https://test-remote", local_db_path=tmp_path / "test.db")
         with pytest.raises(RemoteError):
             c.confirm("ku_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa01", tier=Tier.PRIVATE)
         c.close()
@@ -1096,7 +1097,7 @@ class TestRemoteIntegration:
         """flag() raises RemoteError when remote rejects a non-local unit."""
         httpx_mock.add_response(json={"detail": "not found"}, status_code=404)
 
-        c = Client(addr="http://test-remote", local_db_path=tmp_path / "test.db")
+        c = Client(addr="https://test-remote", local_db_path=tmp_path / "test.db")
         with pytest.raises(RemoteError):
             c.flag("ku_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa01", FlagReason.STALE, tier=Tier.PRIVATE)
         c.close()
@@ -1105,7 +1106,7 @@ class TestRemoteIntegration:
         """confirm() raises KeyError when remote is unreachable for non-local unit."""
         httpx_mock.add_exception(httpx.ConnectError("Connection refused"))
 
-        c = Client(addr="http://unreachable", local_db_path=tmp_path / "test.db")
+        c = Client(addr="https://unreachable", local_db_path=tmp_path / "test.db")
         with pytest.raises(KeyError, match="Remote unreachable"):
             c.confirm("ku_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa01", tier=Tier.PRIVATE)
         c.close()
@@ -1114,7 +1115,7 @@ class TestRemoteIntegration:
         """flag() raises KeyError when remote is unreachable for non-local unit."""
         httpx_mock.add_exception(httpx.ConnectError("Connection refused"))
 
-        c = Client(addr="http://unreachable", local_db_path=tmp_path / "test.db")
+        c = Client(addr="https://unreachable", local_db_path=tmp_path / "test.db")
         with pytest.raises(KeyError, match="Remote unreachable"):
             c.flag("ku_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa01", FlagReason.STALE, tier=Tier.PRIVATE)
         c.close()
@@ -1125,7 +1126,7 @@ class TestRemoteIntegration:
 
         httpx_mock.add_response(json={"detail": "rejected"}, status_code=400)
 
-        c = Client(addr="http://test-remote", local_db_path=tmp_path / "test.db")
+        c = Client(addr="https://test-remote", local_db_path=tmp_path / "test.db")
         unit = create_knowledge_unit(domains=["api"], insight=Insight(summary="S", detail="D", action="A"))
         c._store.insert(unit)
 
@@ -1136,7 +1137,7 @@ class TestRemoteIntegration:
     def test_status_merges_remote_tier_counts(self, tmp_path: Path, httpx_mock):
         """status() merges local and remote tier counts."""
         httpx_mock.add_response(
-            url=httpx.URL("http://test-remote/api/v1/knowledge/stats"),
+            url=httpx.URL("https://test-remote/api/v1/knowledge/stats"),
             json={"total_count": 3, "tier_counts": {"private": 3, "public": 0}, "domain_counts": {}},
         )
 
@@ -1144,7 +1145,7 @@ class TestRemoteIntegration:
         local_client.propose(summary="S", detail="D", action="A", domains=["api"])
         local_client.close()
 
-        c = Client(addr="http://test-remote", local_db_path=tmp_path / "test.db")
+        c = Client(addr="https://test-remote", local_db_path=tmp_path / "test.db")
         stats = c.status()
         assert stats.tier_counts[Tier.LOCAL] == 1
         assert stats.tier_counts[Tier.PRIVATE] == 3
@@ -1155,7 +1156,7 @@ class TestRemoteIntegration:
     def test_status_merges_remote_domain_counts(self, tmp_path: Path, httpx_mock):
         """status() merges remote domain counts into local domain counts, accumulating overlaps."""
         httpx_mock.add_response(
-            url=httpx.URL("http://test-remote/api/v1/knowledge/stats"),
+            url=httpx.URL("https://test-remote/api/v1/knowledge/stats"),
             json={
                 "total_count": 5,
                 "tier_counts": {"private": 5, "public": 0},
@@ -1168,7 +1169,7 @@ class TestRemoteIntegration:
         local_client.propose(summary="S", detail="D", action="A", domains=["api"])
         local_client.close()
 
-        c = Client(addr="http://test-remote", local_db_path=tmp_path / "test.db")
+        c = Client(addr="https://test-remote", local_db_path=tmp_path / "test.db")
         stats = c.status()
         # "api" appears locally (1) and remotely (3) — counts must accumulate.
         assert stats.domain_counts["api"] == 4
@@ -1179,7 +1180,7 @@ class TestRemoteIntegration:
     def test_status_merges_remote_confidence_distribution(self, tmp_path: Path, httpx_mock):
         """status() sums remote confidence buckets into the local distribution per bucket."""
         httpx_mock.add_response(
-            url=httpx.URL("http://test-remote/api/v1/knowledge/stats"),
+            url=httpx.URL("https://test-remote/api/v1/knowledge/stats"),
             json={
                 "total_count": 5,
                 "tier_counts": {"private": 5, "public": 0},
@@ -1194,7 +1195,7 @@ class TestRemoteIntegration:
         local_client.propose(summary="S", detail="D", action="A", domains=["api"])
         local_client.close()
 
-        c = Client(addr="http://test-remote", local_db_path=tmp_path / "test.db")
+        c = Client(addr="https://test-remote", local_db_path=tmp_path / "test.db")
         stats = c.status()
         assert stats.confidence_distribution["0.5-0.7"] == 5  # local 1 + remote 4
         assert stats.confidence_distribution["0.7-1.0"] == 1
@@ -1206,7 +1207,7 @@ class TestRemoteIntegration:
         """A remote bucket label this SDK does not recognize is skipped, logged, and
         surfaced as a warning; never carried as an unknown key nor summed in."""
         httpx_mock.add_response(
-            url=httpx.URL("http://test-remote/api/v1/knowledge/stats"),
+            url=httpx.URL("https://test-remote/api/v1/knowledge/stats"),
             json={
                 "total_count": 5,
                 "tier_counts": {"private": 5},
@@ -1215,7 +1216,7 @@ class TestRemoteIntegration:
             },
         )
 
-        c = Client(addr="http://test-remote", local_db_path=tmp_path / "test.db")
+        c = Client(addr="https://test-remote", local_db_path=tmp_path / "test.db")
         with caplog.at_level(logging.WARNING, logger="cq.client"):
             stats = c.status()
         assert stats.confidence_distribution["0.5-0.7"] == 4
@@ -1230,7 +1231,7 @@ class TestRemoteIntegration:
         """A non-object stats section (e.g. null) degrades to a warning, not a crash;
         the other sections still merge."""
         httpx_mock.add_response(
-            url=httpx.URL("http://test-remote/api/v1/knowledge/stats"),
+            url=httpx.URL("https://test-remote/api/v1/knowledge/stats"),
             json={
                 "total_count": 3,
                 "tier_counts": {"private": 3},
@@ -1239,7 +1240,7 @@ class TestRemoteIntegration:
             },
         )
 
-        c = Client(addr="http://test-remote", local_db_path=tmp_path / "test.db")
+        c = Client(addr="https://test-remote", local_db_path=tmp_path / "test.db")
         with caplog.at_level(logging.WARNING, logger="cq.client"):
             stats = c.status()
         # The malformed section is dropped with a warning; siblings still merge.
@@ -1258,7 +1259,7 @@ class TestRemoteIntegration:
         local_client.propose(summary="S", detail="D", action="A", domains=["api"])
         local_client.close()
 
-        c = Client(addr="http://unreachable", local_db_path=tmp_path / "test.db")
+        c = Client(addr="https://unreachable", local_db_path=tmp_path / "test.db")
         with caplog.at_level(logging.WARNING, logger="cq.client"):
             stats = c.status()
         assert stats.total_count == 1
@@ -1272,12 +1273,12 @@ class TestRemoteIntegration:
         """A remote stats HTTP error (e.g. 401 from a misconfigured key) surfaces as a warning
         rather than a silent local-only result."""
         httpx_mock.add_response(
-            url=httpx.URL("http://test-remote/api/v1/knowledge/stats"),
+            url=httpx.URL("https://test-remote/api/v1/knowledge/stats"),
             json={"detail": "Invalid API key"},
             status_code=401,
         )
 
-        c = Client(addr="http://test-remote", local_db_path=tmp_path / "test.db")
+        c = Client(addr="https://test-remote", local_db_path=tmp_path / "test.db")
         stats = c.status()
         assert stats.tier_counts == {Tier.LOCAL: 0}
         assert stats.warnings, "remote HTTP error should surface as a warning"
@@ -1288,11 +1289,11 @@ class TestRemoteIntegration:
         """A 2xx stats body that is valid JSON but not an object (e.g. a bare array)
         must surface as a warning, not raise AttributeError from status()."""
         httpx_mock.add_response(
-            url=httpx.URL("http://test-remote/api/v1/knowledge/stats"),
+            url=httpx.URL("https://test-remote/api/v1/knowledge/stats"),
             json=[1, 2, 3],
         )
 
-        c = Client(addr="http://test-remote", local_db_path=tmp_path / "test.db")
+        c = Client(addr="https://test-remote", local_db_path=tmp_path / "test.db")
         stats = c.status()
         assert stats.tier_counts == {Tier.LOCAL: 0}
         assert stats.warnings, "non-object stats body should surface as a warning"
@@ -1301,7 +1302,7 @@ class TestRemoteIntegration:
     def test_status_ignores_local_tier_from_remote(self, tmp_path: Path, httpx_mock):
         """status() ignores 'local' tier in remote response to prevent double-counting."""
         httpx_mock.add_response(
-            url=httpx.URL("http://test-remote/api/v1/knowledge/stats"),
+            url=httpx.URL("https://test-remote/api/v1/knowledge/stats"),
             json={"total_count": 6, "tier_counts": {"local": 1, "private": 4, "public": 1}, "domain_counts": {}},
         )
 
@@ -1309,7 +1310,7 @@ class TestRemoteIntegration:
         local_client.propose(summary="S", detail="D", action="A", domains=["api"])
         local_client.close()
 
-        c = Client(addr="http://test-remote", local_db_path=tmp_path / "test.db")
+        c = Client(addr="https://test-remote", local_db_path=tmp_path / "test.db")
         stats = c.status()
         assert stats.tier_counts[Tier.LOCAL] == 1
         assert stats.tier_counts[Tier.PRIVATE] == 4
@@ -1324,11 +1325,11 @@ class TestRemoteIntegration:
         surfaced as a warning; not carried as a bare-string key nor summed into
         the total."""
         httpx_mock.add_response(
-            url=httpx.URL("http://test-remote/api/v1/knowledge/stats"),
+            url=httpx.URL("https://test-remote/api/v1/knowledge/stats"),
             json={"total_count": 13, "tier_counts": {"private": 4, "team": 9}, "domain_counts": {}},
         )
 
-        c = Client(addr="http://test-remote", local_db_path=tmp_path / "test.db")
+        c = Client(addr="https://test-remote", local_db_path=tmp_path / "test.db")
         with caplog.at_level(logging.WARNING, logger="cq.client"):
             stats = c.status()
         assert stats.tier_counts == {Tier.LOCAL: 0, Tier.PRIVATE: 4}
@@ -1352,7 +1353,7 @@ class TestRemoteIntegration:
             confidence_distribution={"0.5-0.7": 6, "0.7-1.0": 1},
         )
         httpx_mock.add_response(
-            url=httpx.URL("http://test-remote/api/v1/knowledge/stats"),
+            url=httpx.URL("https://test-remote/api/v1/knowledge/stats"),
             json=remote.model_dump(mode="json"),
         )
 
@@ -1360,7 +1361,7 @@ class TestRemoteIntegration:
         local_client.propose(summary="S", detail="D", action="A", domains=["api"])
         local_client.close()
 
-        c = Client(addr="http://test-remote", local_db_path=tmp_path / "test.db")
+        c = Client(addr="https://test-remote", local_db_path=tmp_path / "test.db")
         stats = c.status()
         assert stats.tier_counts == {Tier.LOCAL: 1, Tier.PRIVATE: 6, Tier.PUBLIC: 1}
         assert stats.total_count == 8
@@ -1379,7 +1380,7 @@ class TestRemoteIntegration:
 
         httpx_mock.add_response(json={"detail": "rejected"}, status_code=400)
 
-        c = Client(addr="http://test-remote", local_db_path=tmp_path / "test.db")
+        c = Client(addr="https://test-remote", local_db_path=tmp_path / "test.db")
         unit = create_knowledge_unit(domains=["api"], insight=Insight(summary="S", detail="D", action="A"))
         c._store.insert(unit)
 
@@ -1652,12 +1653,12 @@ class TestStaticResolverFixture:
             "tier": "private",
         }
         httpx_mock.add_response(
-            url=httpx.URL("http://test-remote/api/v1/knowledge", params={"domains": ["api"], "limit": "5"}),
+            url=httpx.URL("https://test-remote/api/v1/knowledge", params={"domains": ["api"], "limit": "5"}),
             json={"data": [remote_unit]},
         )
 
         c = Client(
-            addr="http://test-remote",
+            addr="https://test-remote",
             local_db_path=tmp_path / "test.db",
             _resolver=static_resolver,
         )
@@ -1675,13 +1676,13 @@ class TestStaticResolverFixture:
             "tier": "private",
         }
         httpx_mock.add_response(
-            url=httpx.URL("http://test-remote/api/v1/knowledge"),
+            url=httpx.URL("https://test-remote/api/v1/knowledge"),
             json={"knowledge_unit": server_unit},
             status_code=200,
         )
 
         c = Client(
-            addr="http://test-remote",
+            addr="https://test-remote",
             local_db_path=tmp_path / "test.db",
             _resolver=static_resolver,
         )

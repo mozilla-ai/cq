@@ -4,13 +4,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-)
 
-// binaryOverrideEnv forces the binary path written into host config.
-//
-// NOTE: set it to an absolute path to override the auto-resolved binary
-// location, for example when a wrapper sits in front of the real binary.
-const binaryOverrideEnv = "CQ_INSTALL_BINARY"
+	"github.com/mozilla-ai/cq/sdk/go/env"
+)
 
 // BinaryPath returns the absolute path to write into a host's MCP config so
 // the host can spawn `cq mcp` regardless of its PATH at launch time.
@@ -20,9 +16,9 @@ const binaryOverrideEnv = "CQ_INSTALL_BINARY"
 // upgrade; the stable invocation path survives upgrades. Verify on
 // Homebrew and Scoop when changing this.
 func BinaryPath() (string, error) {
-	if override := os.Getenv(binaryOverrideEnv); override != "" {
+	if override := os.Getenv(env.InstallBinary); override != "" {
 		if !filepath.IsAbs(override) {
-			return "", fmt.Errorf("%s must be an absolute path: %s", binaryOverrideEnv, override)
+			return "", fmt.Errorf("%s must be an absolute path: %s", env.InstallBinary, override)
 		}
 		return override, nil
 	}

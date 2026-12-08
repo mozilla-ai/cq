@@ -1,0 +1,171 @@
+package cq
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/mozilla-ai/cq/sdk/go/discovery"
+	"github.com/mozilla-ai/cq/sdk/go/env"
+	"github.com/mozilla-ai/cq/sdk/go/node"
+)
+
+// unreachableHost names a host no test resolves,
+// so a request that reaches the network fails in a way that is distinguishable from a refusal.
+const unreachableHost = "http://cq-node.invalid:8000"
+
+// refusingResolver refuses every address the way a resolver built with a strict policy does.
+type refusingResolver struct{}
+
+func (refusingResolver) Resolve(_ context.Context, addr string) (discovery.NodeInfo, error) {
+	return discovery.NodeInfo{}, fmt.Errorf("%w to %s", node.ErrInsecureConnection, addr)
+}
+
+// refusingTransport fails every request the way the redirect policy does when a hop would carry the credential in clear
+// text.
+type refusingTransport struct{}
+
+func (refusingTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, node.ErrInsecureConnection
+}
+
+// A refusal from the redirect policy arrives through the HTTP client, on the same return as a network failure,
+// so it has to be told apart from one.
+func TestRemoteClient_ARefusalFromTheClientIsNotUnreachable(t *testing.T) {
+	t.Parallel()
+
+	rc := newRemoteClient(remoteConfig{
+		addr:       "https://node.example.com",
+		apiKey:     "secret", // pragma: allowlist secret
+		resolver:   staticResolver{apiBaseURL: "https://node.example.com/api/v1"},
+		timeout:    time.Second,
+		connection: mustPolicy(t),
+	})
+	rc.httpClient.Transport = refusingTransport{}
+
+	_, err := rc.query(context.Background(), QueryParams{})
+	require.ErrorIs(t, err, node.ErrInsecureConnection)
+	require.NotErrorIs(t, err, errUnreachable, "a refusal is not a remote that may answer later")
+}
+
+// mustPolicy creates a ConnectionPolicy from opts, failing the test when the options are refused.
+func mustPolicy(t *testing.T, opts ...node.ConnectionOption) node.ConnectionPolicy {
+	t.Helper()
+
+	policy, err := node.NewConnectionPolicy(opts...)
+	require.NoError(t, err)
+
+	return policy
+}
+
+func TestWithInsecureTransport(t *testing.T) {
+	t.Parallel()
+
+	withKey := WithAPIKey("secret") // pragma: allowlist secret
+
+	cfg, err := resolveConfig(withKey, WithInsecureConnection(true))
+	require.NoError(t, err)
+	require.NoError(t, cfg.connection.CheckURL("http://node.example.com"))
+
+	cfg, err = resolveConfig(withKey)
+	require.NoError(t, err)
+	require.ErrorIs(t, cfg.connection.CheckURL("http://node.example.com"), node.ErrInsecureConnection)
+}
+
+// The client is built with a policy that reads the environment.
+// The spellings the variable accepts are the node package's own grammar.
+func TestResolveConfig_InsecureTransportFromEnvironment(t *testing.T) {
+	t.Setenv(env.InsecureConnection, "true")
+	t.Setenv(env.APIKey, "secret") // pragma: allowlist secret
+
+	cfg, err := resolveConfig()
+	require.NoError(t, err)
+	require.NoError(t, cfg.connection.CheckURL("http://node.example.com"))
+}
+
+func TestResolveConfig_SurfacesAnUnreadableInsecureTransportValue(t *testing.T) {
+	t.Setenv(env.InsecureConnection, "yes-please")
+
+	_, err := resolveConfig()
+	require.Error(t, err)
+	require.Contains(t, err.Error(), env.InsecureConnection)
+}
+
+// Query carries a failed remote call as a warning, which a caller may never read,
+// so a refusal has to be returned instead.
+func TestClient_QuerySurfacesARefusal(t *testing.T) {
+	c := newTestClientWithRefusingRemote(t)
+
+	_, err := c.Query(context.Background(), QueryParams{})
+	require.ErrorIs(t, err, node.ErrInsecureConnection)
+}
+
+// Status carries a failed remote call as a warning for the same reason.
+func TestClient_StatusSurfacesARefusal(t *testing.T) {
+	c := newTestClientWithRefusingRemote(t)
+
+	_, err := c.Status(context.Background())
+	require.ErrorIs(t, err, node.ErrInsecureConnection)
+}
+
+// Propose refuses rather than storing locally, because a configuration to act on is not a remote that may come back.
+func TestClient_ProposeSurfacesARefusal(t *testing.T) {
+	c := newTestClientWithRefusingRemote(t)
+
+	_, err := c.Propose(context.Background(), ProposeParams{
+		Summary: "Refused", Detail: "D.", Action: "A.", Domains: []string{"api"},
+	})
+	require.ErrorIs(t, err, node.ErrInsecureConnection)
+
+	var fallback *FallbackError
+	require.False(t, errors.As(err, &fallback), "a refusal must not fall back to local storage")
+}
+
+// Drain carried a failed push as a per-unit warning and returned a nil error,
+// so a refusal reported as N warnings and a zero exit status.
+func TestClient_DrainSurfacesARefusal(t *testing.T) {
+	// The unit is stored while the client is local-only,
+	// because a refusing remote makes Propose return rather than fall back.
+	c := newTestClient(t)
+
+	_, err := c.Propose(context.Background(), ProposeParams{
+		Summary: "Local", Detail: "D.", Action: "A.", Domains: []string{"api"},
+	})
+	require.NoError(t, err)
+
+	drainable, err := c.DrainableCount(context.Background())
+	require.NoError(t, err)
+	require.Positive(t, drainable, "the drain must have something to push")
+
+	c.remote = newRemoteClient(remoteConfig{
+		addr:     unreachableHost,
+		apiKey:   "secret", // pragma: allowlist secret
+		resolver: refusingResolver{},
+		timeout:  time.Second,
+	})
+
+	_, err = c.Drain(context.Background())
+	require.ErrorIs(t, err, node.ErrInsecureConnection)
+}
+
+// newTestClientWithRefusingRemote returns a local client whose remote would send a credential over plain HTTP to a host on the
+// network.
+func newTestClientWithRefusingRemote(t *testing.T) *Client {
+	t.Helper()
+
+	c := newTestClient(t)
+
+	c.remote = newRemoteClient(remoteConfig{
+		addr:     unreachableHost,
+		apiKey:   "secret", // pragma: allowlist secret
+		resolver: refusingResolver{},
+		timeout:  time.Second,
+	})
+
+	return c
+}

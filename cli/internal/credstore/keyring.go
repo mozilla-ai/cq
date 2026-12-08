@@ -1,18 +1,22 @@
 package credstore
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/zalando/go-keyring"
 )
 
 const (
-	// keyringAccount is the account identifier paired with keyringService.
-	// cq stores at most one record at a time, so a fixed value is enough.
+	// keyringAccount is the account identifier paired with keyringService, and holds the first chunk of the value.
 	keyringAccount = "default"
+
+	// keyringChunkBytes caps one keyring value, because Windows Credential Manager refuses a larger one.
+	// A stored value longer than this is split across keyringAccount and the accounts after it.
+	keyringChunkBytes = 2048
 
 	// keyringHealthAccount is the account identifier paired with
 	// keyringHealthService.
@@ -36,77 +40,107 @@ const (
 // errKeyringTimeout is returned when a keyring operation exceeds its timeout.
 var errKeyringTimeout = errors.New("credstore: keyring operation timed out")
 
-// Compile-time assertion that *keyringStore satisfies Store.
-var _ Store = (*keyringStore)(nil)
+// Compile-time assertion that *keyringStore satisfies blobStore.
+var _ blobStore = (*keyringStore)(nil)
 
-// keyringStore persists Credentials in the OS-native keyring (Keychain on
-// macOS, Secret Service on Linux, Credential Manager on Windows). Calls are
-// wrapped with keyringTimeout to defend against platform-specific hangs.
+// keyringStore holds the stored value in the OS-native keyring (Keychain on macOS, Secret Service on Linux,
+// Credential Manager on Windows).
+// Calls are wrapped with keyringTimeout to defend against platform-specific hangs.
+//
+// NOTE: A value longer than keyringChunkBytes is split across consecutive accounts, because Windows refuses a
+// larger one. An interrupted save therefore leaves a value the decoder reads as unreadable, which the caller
+// already recovers from by signing in again.
 type keyringStore struct{}
 
-// newKeyringStore returns a Store backed by the OS keyring.
+// newKeyringStore returns a blobStore backed by the OS keyring.
 func newKeyringStore() *keyringStore {
 	return &keyringStore{}
 }
 
-// Delete removes the stored credentials. Returns nil if no credentials are
-// present.
-func (s *keyringStore) Delete() error {
-	err := runWithTimeout(keyringTimeout, func() error {
-		return keyring.Delete(keyringService, keyringAccount)
-	})
-	if err != nil && !errors.Is(err, keyring.ErrNotFound) {
-		return fmt.Errorf("deleting from keyring: %w", err)
-	}
-
-	return nil
+// delete removes the stored value.
+// Returns nil if none is present.
+func (s *keyringStore) delete() error {
+	return s.deleteFrom(0)
 }
 
-// Load reads and decodes the stored credentials, or returns ErrNotFound if
-// none exist.
-func (s *keyringStore) Load() (Credentials, error) {
-	var raw string
+// deleteFrom removes the chunk at n and every chunk after it, stopping at the first account holding none.
+func (s *keyringStore) deleteFrom(n int) error {
+	for ; ; n++ {
+		account := keyringChunkAccount(n)
 
-	err := runWithTimeout(keyringTimeout, func() error {
-		v, err := keyring.Get(keyringService, keyringAccount)
-		if err != nil {
-			return err
-		}
-
-		raw = v
-
-		return nil
-	})
-	if err != nil {
+		err := runWithTimeout(keyringTimeout, func() error {
+			return keyring.Delete(keyringService, account)
+		})
 		if errors.Is(err, keyring.ErrNotFound) {
-			return Credentials{}, ErrNotFound
+			return nil
 		}
 
-		return Credentials{}, fmt.Errorf("reading from keyring: %w", err)
+		if err != nil {
+			return fmt.Errorf("deleting from keyring: %w", err)
+		}
 	}
-
-	var creds Credentials
-	if err := json.Unmarshal([]byte(raw), &creds); err != nil {
-		return Credentials{}, fmt.Errorf("decoding credentials from keyring: %w", err)
-	}
-
-	return creds, nil
 }
 
-// Save serialises creds to JSON and writes them to the keyring.
-func (s *keyringStore) Save(creds Credentials) error {
-	body, err := json.Marshal(creds)
-	if err != nil {
-		return fmt.Errorf("encoding credentials: %w", err)
+// load returns the stored value, or an empty string when none is present.
+func (s *keyringStore) load() (string, error) {
+	var value strings.Builder
+
+	for n := 0; ; n++ {
+		account := keyringChunkAccount(n)
+
+		var chunk string
+
+		err := runWithTimeout(keyringTimeout, func() error {
+			v, err := keyring.Get(keyringService, account)
+			if err != nil {
+				return err
+			}
+
+			chunk = v
+
+			return nil
+		})
+		if errors.Is(err, keyring.ErrNotFound) {
+			return value.String(), nil
+		}
+
+		if err != nil {
+			return "", fmt.Errorf("reading from keyring: %w", err)
+		}
+
+		value.WriteString(chunk)
+	}
+}
+
+// save replaces the stored value.
+func (s *keyringStore) save(blob string) error {
+	written := 0
+
+	for len(blob) > 0 {
+		account := keyringChunkAccount(written)
+		chunk := blob[:min(len(blob), keyringChunkBytes)]
+
+		if err := runWithTimeout(keyringTimeout, func() error {
+			return keyring.Set(keyringService, account, chunk)
+		}); err != nil {
+			return fmt.Errorf("writing to keyring: %w", err)
+		}
+
+		blob = blob[len(chunk):]
+		written++
 	}
 
-	if err := runWithTimeout(keyringTimeout, func() error {
-		return keyring.Set(keyringService, keyringAccount, string(body))
-	}); err != nil {
-		return fmt.Errorf("writing to keyring: %w", err)
+	// A shorter value leaves the chunks beyond it in place, and load would read them as its tail.
+	return s.deleteFrom(written)
+}
+
+// keyringChunkAccount returns the account holding chunk n, where chunk 0 is keyringAccount.
+func keyringChunkAccount(n int) string {
+	if n == 0 {
+		return keyringAccount
 	}
 
-	return nil
+	return keyringAccount + "-" + strconv.Itoa(n)
 }
 
 // keyringHealthy reports whether the OS keyring backend appears to be

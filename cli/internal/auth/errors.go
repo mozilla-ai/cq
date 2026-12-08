@@ -12,6 +12,9 @@ import (
 // response, so callers cannot distinguish among them.
 var ErrInvalidGrant = errors.New("auth: invalid grant")
 
+// ErrNotSignedIn is returned by Status when none of the nodes it was asked about holds credentials.
+var ErrNotSignedIn = errors.New("auth: not signed in")
+
 // ErrProviderRequired is returned by Login when the supplied
 // configuration does not name an OAuth provider. The internal package
 // stays out of the business of suggesting CLI commands; callers

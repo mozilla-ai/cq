@@ -13,30 +13,10 @@ import (
 	"github.com/spf13/pflag"
 
 	cq "github.com/mozilla-ai/cq/sdk/go"
+	"github.com/mozilla-ai/cq/sdk/go/env"
 )
 
 const (
-	// envVarAddr is the environment variable for the remote API address.
-	envVarAddr = "CQ_ADDR"
-
-	// envVarAPIKey is the environment variable for the API key.
-	envVarAPIKey = "CQ_API_KEY" // pragma: allowlist secret
-
-	// envVarConfigDir is the environment variable that overrides the
-	// CLI's config and credential directory.
-	envVarConfigDir = "CQ_CONFIG_DIR"
-
-	// envVarDBPath is the environment variable for the local database path.
-	envVarDBPath = "CQ_LOCAL_DB_PATH"
-
-	// envVarTimeout is the environment variable for the CLI operation timeout.
-	envVarTimeout = "CQ_TIMEOUT"
-
-	// envVarXDGConfigHome is the XDG Base Directory specification's
-	// configuration root. The CLI honours it when absolute, matching
-	// the SDK's handling of XDG_DATA_HOME.
-	envVarXDGConfigHome = "XDG_CONFIG_HOME"
-
 	// defaultCLITimeout is the CLI operation timeout when neither --timeout nor CQ_TIMEOUT is set.
 	defaultCLITimeout = 30 * time.Second
 
@@ -54,6 +34,9 @@ var (
 	// flagDBPath holds the resolved --db-path persistent flag value.
 	flagDBPath string
 
+	// flagInsecureConnection holds the resolved --insecure-connection persistent flag value.
+	flagInsecureConnection bool
+
 	// flagTimeout holds the resolved --timeout persistent flag value. A
 	// non-positive value means "unset"; cliTimeout then falls back to
 	// CQ_TIMEOUT and finally the default.
@@ -65,14 +48,20 @@ var (
 
 // InitFlags registers persistent flags that apply to all subcommands.
 func InitFlags(fs *pflag.FlagSet) {
-	fs.StringVar(&flagAddr, "addr", os.Getenv(envVarAddr), "Remote API address (env: "+envVarAddr+")")
-	fs.StringVar(&flagAPIKey, "api-key", "", "API key for remote authentication (env: "+envVarAPIKey+")")
-	fs.StringVar(&flagDBPath, "db-path", os.Getenv(envVarDBPath), "Local database path (env: "+envVarDBPath+")")
+	fs.StringVar(&flagAddr, "addr", os.Getenv(env.Addr), "Remote API address (env: "+env.Addr+")")
+	fs.StringVar(&flagAPIKey, "api-key", "", "API key for remote authentication (env: "+env.APIKey+")")
+	fs.StringVar(&flagDBPath, "db-path", os.Getenv(env.LocalDBPath), "Local database path (env: "+env.LocalDBPath+")")
+	fs.BoolVar(
+		&flagInsecureConnection,
+		"insecure-connection",
+		false,
+		"Send credentials over plain HTTP to a host on the network (env: "+env.InsecureConnection+")",
+	)
 	fs.DurationVar(
 		&flagTimeout,
 		"timeout",
 		0,
-		"CLI operation timeout, e.g. 30s (env: "+envVarTimeout+", default "+defaultCLITimeout.String()+")",
+		"CLI operation timeout, e.g. 30s (env: "+env.Timeout+", default "+defaultCLITimeout.String()+")",
 	)
 }
 
@@ -83,7 +72,7 @@ func cliTimeout() (time.Duration, error) {
 		return flagTimeout, nil
 	}
 
-	if v := os.Getenv(envVarTimeout); v != "" {
+	if v := os.Getenv(env.Timeout); v != "" {
 		return parseTimeoutEnv(v)
 	}
 
@@ -110,11 +99,11 @@ func cliContext() (context.Context, context.CancelFunc, error) {
 //     (per the XDG Base Directory specification)
 //  3. $HOME/.config/cq
 func configDir() (string, error) {
-	if dir := os.Getenv(envVarConfigDir); dir != "" {
+	if dir := os.Getenv(env.ConfigDir); dir != "" {
 		return dir, nil
 	}
 
-	if xdg := os.Getenv(envVarXDGConfigHome); xdg != "" && filepath.IsAbs(xdg) {
+	if xdg := os.Getenv(env.XDGConfigHome); xdg != "" && filepath.IsAbs(xdg) {
 		return filepath.Join(xdg, "cq"), nil
 	}
 
@@ -133,18 +122,28 @@ func newCLIClient() (*cq.Client, error) {
 		return nil, err
 	}
 
+	nodeCfg, err := newNodeConfig()
+	if err != nil {
+		return nil, err
+	}
+
 	opts := []cq.ClientOption{cq.WithTimeout(timeout)}
-	if flagAddr != "" {
-		opts = append(opts, cq.WithAddr(flagAddr))
+	if nodeCfg.addr.IsValid() {
+		opts = append(opts, cq.WithAddr(nodeCfg.addr.String()))
 	}
 
 	apiKey := flagAPIKey // pragma: allowlist secret
 	if apiKey == "" {
-		apiKey = os.Getenv(envVarAPIKey)
+		apiKey = os.Getenv(env.APIKey)
 	}
 
 	if apiKey != "" {
 		opts = append(opts, cq.WithAPIKey(apiKey))
+	}
+
+	// The flag only ever allows plain HTTP, so it is passed when present and the SDK default applies otherwise.
+	if flagInsecureConnection {
+		opts = append(opts, cq.WithInsecureConnection(true))
 	}
 
 	if flagDBPath != "" {
@@ -161,7 +160,7 @@ func newCLIClient() (*cq.Client, error) {
 
 // parseTimeoutEnv reads a CQ_TIMEOUT value given as whole seconds (30) or as a duration (30s).
 func parseTimeoutEnv(v string) (time.Duration, error) {
-	invalid := fmt.Errorf("%s must be a positive duration (30s) or whole seconds (30), got %s", envVarTimeout, v)
+	invalid := fmt.Errorf("%s must be a positive duration (30s) or whole seconds (30), got %s", env.Timeout, v)
 
 	if secs, err := strconv.Atoi(v); err == nil {
 		if secs <= 0 || time.Duration(secs) > math.MaxInt64/time.Second {
