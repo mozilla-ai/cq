@@ -378,6 +378,23 @@ class TestFlag:
         resp = client.post(f"/api/v1/knowledge/{created['id']}/flags", json={"reason": "invalid_reason"})
         assert resp.status_code == 422
 
+    def test_flag_duplicate_records_duplicate_of(self, client: TestClient) -> None:
+        created = client.post("/api/v1/knowledge", json=_propose_payload()).json()
+        _approve_unit(client, created["id"])
+        resp = client.post(
+            f"/api/v1/knowledge/{created['id']}/flags",
+            json={"reason": "duplicate", "duplicate_of": "ku_original"},
+        )
+        assert resp.status_code == 201
+        flags = resp.json()["flags"]
+        assert [(f["reason"], f["duplicate_of"]) for f in flags] == [("duplicate", "ku_original")]
+
+    def test_flag_duplicate_without_duplicate_of_rejected(self, client: TestClient) -> None:
+        created = client.post("/api/v1/knowledge", json=_propose_payload()).json()
+        _approve_unit(client, created["id"])
+        resp = client.post(f"/api/v1/knowledge/{created['id']}/flags", json={"reason": "duplicate"})
+        assert resp.status_code == 422
+
 
 class TestStats:
     def test_stats_empty_store(self, client: TestClient) -> None:

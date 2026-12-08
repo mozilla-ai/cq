@@ -33,7 +33,13 @@ class KnowledgeService:
         await self._knowledge.update(confirmed)
         return confirmed
 
-    async def flag(self, unit_id: str, reason: FlagReason) -> KnowledgeUnit:
+    async def flag(
+        self,
+        unit_id: str,
+        reason: FlagReason,
+        *,
+        duplicate_of: str | None = None,
+    ) -> KnowledgeUnit:
         """Apply a flag to ``unit_id``, persist, and return the updated unit.
 
         Raises:
@@ -42,7 +48,7 @@ class KnowledgeService:
         unit = await self._knowledge.get(unit_id)
         if unit is None:
             raise KnowledgeUnitNotFoundError()
-        flagged = apply_flag(unit, reason)
+        flagged = apply_flag(unit, reason, duplicate_of=duplicate_of)
         await self._knowledge.update(flagged)
         return flagged
 

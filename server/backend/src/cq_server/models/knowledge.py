@@ -3,13 +3,21 @@
 from typing import Any
 
 from cq.models import Context, FlagReason, Insight, KnowledgeUnit
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 class FlagRequest(BaseModel):
     """Request body for flagging a knowledge unit."""
 
     reason: FlagReason
+    duplicate_of: str | None = None
+
+    @model_validator(mode="after")
+    def _validate_duplicate_requires_reference(self) -> "FlagRequest":
+        """Reject a duplicate flag without a reference so it fails as 422, not 500."""
+        if self.reason is FlagReason.DUPLICATE and not self.duplicate_of:
+            raise ValueError("duplicate_of is required when reason is 'duplicate'")
+        return self
 
 
 class KnowledgeUnitList(BaseModel):
