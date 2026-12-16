@@ -163,6 +163,8 @@ func TestConnectionPolicy_CheckURL_JudgesOnlySchemeAndHost(t *testing.T) {
 		"https://api.example.com/api/v1?tenant=acme",
 		"https://api.example.com/api/v1#section",
 		"http://localhost:3000/api/v1?tenant=acme",
+		// A node address is capped in length, and a destination's path and query are not held to that cap.
+		"https://api.example.com/api/v1?tenant=" + strings.Repeat("a", 2100),
 	}
 
 	for _, raw := range permitted {

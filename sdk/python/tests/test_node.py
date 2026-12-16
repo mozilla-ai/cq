@@ -135,12 +135,26 @@ def test_check_url_judges_only_scheme_and_host() -> None:
         "https://api.example.com/api/v1?tenant=acme",
         "https://api.example.com/api/v1#section",
         "http://localhost:3000/api/v1?tenant=acme",
+        # A node address is capped in length, and a destination's path and query are not held to that cap.
+        "https://api.example.com/api/v1?tenant=" + "a" * 2100,
     )
     for raw in permitted:
         ConnectionPolicy().check_url(raw)
 
     with pytest.raises(InsecureConnectionError):
         ConnectionPolicy().check_url("http://api.example.com/api/v1?tenant=acme")
+
+
+def test_parse_addr_refuses_an_address_over_the_byte_cap() -> None:
+    """Only a node address carries the cap, so moving it out of the shared character check must not drop it."""
+    with pytest.raises(AddrError, match="2048 bytes or fewer"):
+        parse_addr("https://api.example.com/" + "a" * 2100)
+
+
+def test_parse_addr_reports_an_unpaired_surrogate_as_an_addr_error() -> None:
+    """Every rejection parse_addr documents arrives as AddrError."""
+    with pytest.raises(AddrError):
+        parse_addr("https://node.example.com/\ud800")
 
 
 @pytest.mark.parametrize(("name", "raw", "want"), NORMALIZED, ids=[name for name, _, _ in NORMALIZED])

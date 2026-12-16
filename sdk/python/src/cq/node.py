@@ -228,15 +228,11 @@ def _usable_characters(raw: str) -> str:
         The trimmed value.
 
     Raises:
-        AddrError: If the value is empty, too long, or holds a disallowed character or escape.
+        AddrError: If the value is empty or holds a disallowed character or escape.
     """
     raw = raw.strip(_TRIMMED)
     if not raw:
         raise AddrError("no node address configured")
-    # The cap is in bytes, as the Go SDK measures it, and a character count under the cap can still exceed it.
-    # The character check runs first so a pathological input is refused without being encoded.
-    if len(raw) > _MAX_ADDR_BYTES or len(raw.encode()) > _MAX_ADDR_BYTES:
-        raise AddrError(f"node address must be {_MAX_ADDR_BYTES} bytes or fewer")
     for index, char in enumerate(raw):
         if char <= "\x20" or char >= "\x7f" or char in _EXCLUDED:
             raise AddrError(f"node address contains a disallowed character {char!r}")
@@ -367,6 +363,9 @@ def parse_addr(raw: str) -> Addr:
     # NOTE: No rejection echoes raw,
     # because an address can hold a token in its query string and the message may be logged.
     raw = _usable_characters(raw)
+    # Every character that passed is ASCII, so the character count is also the byte count the Go SDK measures.
+    if len(raw) > _MAX_ADDR_BYTES:
+        raise AddrError(f"node address must be {_MAX_ADDR_BYTES} bytes or fewer")
     # Both delimiters survive parsing as empty components, so they are refused before the parser can discard them.
     if "?" in raw or "#" in raw:
         raise AddrError("node address must contain no query and no fragment")

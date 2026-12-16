@@ -82,6 +82,10 @@ func ParseAddr(raw string) (Addr, error) {
 		return Addr{}, err
 	}
 
+	if len(raw) > maxAddrBytes {
+		return Addr{}, fmt.Errorf("node address must be %d bytes or fewer", maxAddrBytes)
+	}
+
 	// Both delimiters survive parsing as empty components, so they are refused before the parser can discard them.
 	if strings.ContainsAny(raw, "?#") {
 		return Addr{}, errors.New("node address must contain no query and no fragment")
@@ -294,10 +298,6 @@ func usableCharacters(raw string) (string, error) {
 	raw = strings.Trim(raw, trimmed)
 	if raw == "" {
 		return "", errors.New("no node address configured")
-	}
-
-	if len(raw) > maxAddrBytes {
-		return "", fmt.Errorf("node address must be %d bytes or fewer", maxAddrBytes)
 	}
 
 	for i, r := range raw {

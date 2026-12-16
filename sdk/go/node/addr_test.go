@@ -1,12 +1,21 @@
 package node_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/mozilla-ai/cq/sdk/go/node"
 )
+
+// Only a node address carries the cap, so moving it out of the shared character check must not drop it.
+func TestParseAddr_RefusesAnAddressOverTheByteCap(t *testing.T) {
+	t.Parallel()
+
+	_, err := node.ParseAddr("https://api.example.com/" + strings.Repeat("a", 2100))
+	require.ErrorContains(t, err, "2048 bytes or fewer")
+}
 
 func TestAddr_IsLoopback_AcceptsLoopbackHosts(t *testing.T) {
 	t.Parallel()
