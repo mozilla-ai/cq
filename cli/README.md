@@ -146,7 +146,7 @@ The request itself goes to the API base URL the node publishes through the disco
 
 `cq auth logout` clears the credentials held for one node, named by `--addr` or `CQ_ADDR`. With neither set, it clears the only node you are signed in to, or lists the candidates when there is more than one.
 
-`cq auth logout --all-nodes` removes all node credentials, including credentials not associated with a known node address. It takes no address and cannot be combined with one. With `--revoke` it asks each node to invalidate its session first. A node whose revocation fails keeps its credentials, so you can retry.
+`cq auth logout --all-nodes` removes all node credentials, including credentials not associated with a known node address. It ignores `--addr` and `CQ_ADDR`. With `--revoke` it asks each node to invalidate its session first. A node whose revocation fails keeps its credentials, so you can retry.
 
 Run `cq auth logout --all-nodes` once after upgrading from an earlier release, then sign in again. Any command that needs your credentials reports this remedy when it cannot read what is stored.
 
