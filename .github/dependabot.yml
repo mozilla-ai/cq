@@ -1,0 +1,107 @@
+version: 2
+
+# Version updates only. Security updates need no configuration and already run,
+# which is why advisory-driven bumps arrive while unaffected packages sit still.
+#
+# Each cooldown matches the resolver cooldown the ecosystem already enforces, so
+# Dependabot never proposes a release the resolver would refuse: uv reads
+# exclude-newer = "7 days" from every pyproject.toml, and pnpm reads
+# minimumReleaseAge = 4320 from pnpm-workspace.yaml. Security updates ignore the
+# Dependabot cooldown, but the resolvers do not, so a fresh advisory fix needs a
+# per-package exemption under [tool.uv.exclude-newer-package] before it resolves.
+updates:
+  # The default limit is five open version-update PRs, below the seven
+  # directories this entry covers.
+  - package-ecosystem: "gomod"
+    directories:
+      - "/build/brew"
+      - "/build/go-licenses"
+      - "/build/golangci-lint"
+      - "/cli"
+      - "/schema"
+      - "/sdk/go"
+      - "/sdk/go/stores/postgres"
+    schedule:
+      interval: "monthly"
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 10
+    commit-message:
+      prefix: "build(deps)"
+    groups:
+      go-minor-patch:
+        # One PR per dependency across the seven modules. Dependabot otherwise
+        # raises a separate PR per directory.
+        group-by: "dependency-name"
+        update-types:
+          - "minor"
+          - "patch"
+
+  # The ecosystem must be "uv", not "pip". The pip ecosystem does not read
+  # uv.lock, so it would edit pyproject.toml and leave the lockfile that CI and
+  # the server image install from untouched.
+  - package-ecosystem: "uv"
+    directories:
+      - "/schema/python"
+      - "/sdk/python"
+      - "/server/backend"
+    schedule:
+      interval: "monthly"
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 10
+    commit-message:
+      prefix: "build(deps)"
+      prefix-development: "build(deps-dev)"
+    groups:
+      python-minor-patch:
+        # One PR per dependency across the three projects. Dependabot otherwise
+        # raises a separate PR per directory.
+        # NOTE: This applies to version updates only. A security update still
+        # arrives as one PR per directory.
+        group-by: "dependency-name"
+        update-types:
+          - "minor"
+          - "patch"
+
+  # The ecosystem is "npm" for pnpm too. Dependabot reads pnpm-lock.yaml and
+  # updates it with the pins in package.json.
+  - package-ecosystem: "npm"
+    directory: "/server/frontend"
+    schedule:
+      interval: "monthly"
+    cooldown:
+      default-days: 3
+    commit-message:
+      prefix: "build(deps)"
+      prefix-development: "build(deps-dev)"
+    groups:
+      frontend-minor-patch:
+        update-types:
+          - "minor"
+          - "patch"
+
+  # Workflows pin actions by commit SHA. A pinned SHA goes stale and misses
+  # upstream patches, so Dependabot moves the SHA and its trailing version comment.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "build(ci)"
+    groups:
+      github-actions:
+        update-types:
+          - "minor"
+          - "patch"
+
+  - package-ecosystem: "docker"
+    directory: "/server"
+    schedule:
+      interval: "monthly"
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "build(deps)"
