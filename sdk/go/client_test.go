@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/mozilla-ai/cq/sdk/go/env"
 )
 
 const (
@@ -49,9 +51,9 @@ func flagsUnitID(p string) (string, bool) {
 // testClearEnv clears CQ environment variables so tests are isolated from the host.
 func testClearEnv(t *testing.T) {
 	t.Helper()
-	t.Setenv("CQ_ADDR", "")
-	t.Setenv("CQ_API_KEY", "")
-	t.Setenv("CQ_LOCAL_DB_PATH", "")
+	t.Setenv(env.Addr, "")
+	t.Setenv(env.APIKey, "")
+	t.Setenv(env.LocalDBPath, "")
 }
 
 func newTestClient(t *testing.T) *Client {
@@ -70,7 +72,7 @@ func newTestClientWithRemote(t *testing.T, handler http.Handler) *Client {
 	srv := httptest.NewServer(withDiscoveryNotFound(handler))
 	t.Cleanup(srv.Close)
 	dbPath := filepath.Join(t.TempDir(), "test.db")
-	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv(env.XDGCacheHome, t.TempDir())
 	c, err := NewClient(WithAddr(srv.URL), WithLocalDBPath(dbPath))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = c.Close() })
@@ -378,7 +380,7 @@ func TestStatusWarnsOnRemoteFailure(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	dbPath := filepath.Join(t.TempDir(), "test.db")
-	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv(env.XDGCacheHome, t.TempDir())
 
 	var logBuf bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelWarn}))
@@ -409,7 +411,7 @@ func TestStatusSkipsUnknownRemoteTier(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	dbPath := filepath.Join(t.TempDir(), "test.db")
-	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv(env.XDGCacheHome, t.TempDir())
 
 	var logBuf bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelWarn}))
@@ -747,7 +749,7 @@ func TestDrain(t *testing.T) {
 	_ = localOnly.Close()
 
 	// Create client with remote and drain.
-	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv(env.XDGCacheHome, t.TempDir())
 	c, err := NewClient(WithAddr(srv.URL), WithLocalDBPath(dbPath))
 	require.NoError(t, err)
 	defer func() { _ = c.Close() }()
@@ -968,7 +970,7 @@ func TestStatusSkipsUnknownRemoteConfidenceBucket(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	dbPath := filepath.Join(t.TempDir(), "test.db")
-	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv(env.XDGCacheHome, t.TempDir())
 
 	var logBuf bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelWarn}))
