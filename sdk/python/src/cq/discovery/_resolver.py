@@ -29,6 +29,7 @@ from urllib.parse import urlparse, urlunparse
 import httpx
 from pydantic import ValidationError
 
+from ..node import ConnectionPolicy, InsecureConnectionError
 from ._cache import Cache
 from ._types import (
     DEFAULT_API_PATH,
@@ -70,9 +71,9 @@ class Resolver:
     returned.
     A valid discovery response yields a parsed NodeInfo whose
     `api_base_url` is taken verbatim from the document.
-    Every other shape (text/html, malformed JSON, schema or api version
-    mismatch, hostless or non-http api_base_url, retry-exhausted transport
-    failure) raises DiscoveryError.
+    Every other shape (a redirect, text/html, malformed JSON, schema or api
+    version mismatch, hostless or non-http api_base_url, retry-exhausted
+    transport failure) raises DiscoveryError.
 
     Successful resolutions are memoized in-process for the lifetime of
     the Resolver and, when a cache_dir is configured, persisted to disk
@@ -87,6 +88,8 @@ class Resolver:
         cache_dir: Path | None,
         http_client: httpx.Client | None = None,
         logger: logging.Logger | None = None,
+        connection: ConnectionPolicy | None = None,
+        timeout: float = _DEFAULT_TIMEOUT,
     ) -> None:
         """Build a Resolver with the given on-disk cache location and HTTP transport.
 
@@ -95,13 +98,20 @@ class Resolver:
         `http_client` defaults to a fresh `httpx.Client` so callers do not
         need to wire one for the default code path.
         `logger` defaults to `logging.getLogger("cq.discovery")`.
+        `timeout` applies to a client this Resolver builds, not to one passed in.
         NOTE: this module does not install a NullHandler;
         the Client layer is responsible for taming the cq logger tree.
         """
         self._cache = Cache(cache_dir=cache_dir, ttl_seconds=DEFAULT_CACHE_TTL_SECONDS)
-        self._http: httpx.Client = http_client if http_client is not None else httpx.Client(timeout=_DEFAULT_TIMEOUT)
+        self._http: httpx.Client = http_client if http_client is not None else httpx.Client(timeout=timeout)
         self._owns_http: bool = http_client is None
+        # An explicit transport drops the proxies named in the environment, which the loopback exemption needs.
+        # A client passed in keeps its own transport, because the caller chose it.
+        self._direct_http: httpx.Client | None = (
+            httpx.Client(timeout=timeout, transport=httpx.HTTPTransport()) if self._owns_http else None
+        )
         self._logger = logger if logger is not None else _DEFAULT_LOGGER
+        self._connection = connection if connection is not None else ConnectionPolicy()
         self._lock = threading.Lock()
         self._mem: dict[str, NodeInfo] = {}
         self._inflight: dict[str, concurrent.futures.Future[NodeInfo]] = {}
@@ -109,11 +119,13 @@ class Resolver:
     def close(self) -> None:
         """Release resources owned by this Resolver.
 
-        Closes the underlying httpx.Client only when this Resolver created it.
+        Closes an httpx.Client only when this Resolver created it.
         A client passed in by the caller is the caller's to close.
         """
         if self._owns_http:
             self._http.close()
+            if self._direct_http is not None:
+                self._direct_http.close()
 
     def __enter__(self) -> Resolver:
         return self
@@ -122,6 +134,29 @@ class Resolver:
         self.close()
 
     def resolve(self, addr: str) -> NodeInfo:
+        """Return the NodeInfo for addr, refusing any connection the policy does not permit.
+
+        The address is judged before the document is fetched, because the document names where a request is sent.
+        The probe follows no redirect, so the document always comes from the address that was judged.
+        The published API base URL is judged before the document is cached.
+        It is judged again on the way out, so a cached document is judged under the policy in force now.
+
+        Args:
+            addr: The node address to resolve.
+
+        Returns:
+            The node information published at addr.
+
+        Raises:
+            InsecureConnectionError: If the policy refuses either connection.
+            DiscoveryError: If the document cannot be fetched or read.
+        """
+        self._connection.check_url(addr)
+        info = self._resolve_cached(addr)
+        self._connection.check_url(info.api_base_url)
+        return info
+
+    def _resolve_cached(self, addr: str) -> NodeInfo:
         """Return the NodeInfo for addr, probing the network only when no cached entry is available.
 
         Trailing slashes in addr are normalized away before lookup so
@@ -170,15 +205,26 @@ class Resolver:
     def _resolve_uncached(self, addr: str) -> NodeInfo:
         """Run the disk-cache check and network probe for addr.
 
+        A document naming a destination the policy refuses is not cached.
         NOTE: callers must own the single-flight election;
         this helper does no in-process memoization and is not safe to call directly
         outside the resolve() flow.
         """
+        # A document the policy refuses must not reach memory,
+        # or correcting the node cannot restore access through this resolver.
         from_disk = self._cache.get(addr)
         if from_disk is not None:
-            return from_disk
+            try:
+                self._connection.check_url(from_disk.api_base_url)
+            except InsecureConnectionError:
+                pass
+            else:
+                return from_disk
 
         info = self._probe(addr)
+        # The document names where a credential is later sent, so a refused one is not kept.
+        # Keeping it would outlive the misconfiguration it reports.
+        self._connection.check_url(info.api_base_url)
         try:
             self._cache.put(addr, info)
         except OSError as err:
@@ -190,7 +236,7 @@ class Resolver:
 
         When the node does not publish a discovery document, the documented defaults are returned
         so an unconfigured node remains reachable.
-        Any unexpected response, an HTML body, malformed JSON, an unknown field,
+        A redirect, any unexpected response, an HTML body, malformed JSON, an unknown field,
         or a schema/api version mismatch becomes a DiscoveryError rather than a silent fallback.
         """
         url = _join_well_known(addr)
@@ -201,6 +247,11 @@ class Resolver:
 
         if response.status_code == 404:
             return _defaults_for(addr)
+        if 300 <= response.status_code < 400:
+            raise DiscoveryError(
+                f"discovery: status {response.status_code} from {url} redirects the discovery document. "
+                "A node must serve it at its own address"
+            )
         if response.status_code != 200:
             raise DiscoveryError(f"discovery: unexpected status {response.status_code} from {url}")
 
@@ -223,6 +274,20 @@ class Resolver:
             raise DiscoveryError(f"discovery: {err}") from err
         return info
 
+    def _client_for(self, url: str) -> httpx.Client:
+        """Return the client that may carry a probe to url.
+
+        Args:
+            url: The destination of the probe.
+
+        Returns:
+            The client to issue the probe with.
+        """
+        if self._direct_http is not None and not self._connection.proxy_allowed(url):
+            return self._direct_http
+
+        return self._http
+
     def _fetch_with_retry(self, url: str) -> httpx.Response:
         """Issue a GET to url, retrying transport errors and server-side failures up to the configured attempt budget.
 
@@ -237,7 +302,14 @@ class Resolver:
             if attempt > 0:
                 time.sleep(attempt * _RETRY_BACKOFF_SECONDS)
             try:
-                response = self._http.get(url, headers={"Accept": "application/json"})
+                # A node serves its discovery document at its own address, so the probe follows no redirect.
+                # The cache is keyed by that address, which is then the only record of where the document came from.
+                # Stating follow_redirects here rather than on the client stops a caller widening the rule.
+                response = self._client_for(url).get(
+                    url,
+                    headers={"Accept": "application/json"},
+                    follow_redirects=False,
+                )
             except httpx.HTTPError as err:
                 last_error = err
                 continue

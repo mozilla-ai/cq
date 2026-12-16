@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/mozilla-ai/cq/sdk/go/node"
 )
 
 // Resolver maps a user-supplied cq node address to a NodeInfo by probing
@@ -28,6 +30,8 @@ import (
 //     (addr + DefaultAPIPath, DefaultAPIVersion). Cached.
 //   - 200 with a valid document whose api_version matches
 //     SupportedAPIVersion: parsed NodeInfo. Cached.
+//   - 3xx from the discovery endpoint: error. Not cached.
+//   - 200 naming a destination the policy refuses: error. Not cached.
 //   - 200 with text/html: error in domain terms (the address looks like
 //     a SPA, not a cq node). Not cached.
 //   - 200 with malformed JSON: error. Not cached.
@@ -40,9 +44,10 @@ import (
 // guarded by a mutex and concurrent Resolve calls for the same address
 // are coalesced into a single probe (single-flight).
 type Resolver struct {
-	fileCache *cache
-	httpc     *http.Client
-	logger    *slog.Logger
+	fileCache  *cache
+	httpc      *http.Client
+	logger     *slog.Logger
+	connection node.ConnectionPolicy
 
 	mu       sync.Mutex
 	memCache map[string]NodeInfo
@@ -84,22 +89,69 @@ func New(opts ...Option) (*Resolver, error) {
 	if o.cacheDir != "" {
 		fc = newCache(o.cacheDir, DefaultCacheTTL)
 	}
+	probe := *o.httpClient
+
+	// Go's default transport proxies by environment, which would send a loopback request to the network.
+	// A transport the caller chose is left alone, because they own it.
+	if probe.Transport == nil {
+		base, ok := http.DefaultTransport.(*http.Transport)
+		if !ok {
+			// Another package replaced the default, so the probe takes untuned settings rather than panicking.
+			base = &http.Transport{}
+		}
+
+		transport := base.Clone()
+		transport.Proxy = o.connection.Proxy()
+		probe.Transport = transport
+	}
+
+	// A node serves its discovery document at its own address, so the probe follows no redirect.
+	// The cache is keyed by that address, which is then the only record of where the document came from.
+	// A CheckRedirect the caller set is replaced, because a caller may not widen the rule.
+	probe.CheckRedirect = func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}
+
 	return &Resolver{
-		fileCache: fc,
-		httpc:     o.httpClient,
-		logger:    o.logger,
-		memCache:  map[string]NodeInfo{},
-		inflight:  map[string]*resolveCall{},
+		fileCache:  fc,
+		httpc:      &probe,
+		logger:     o.logger,
+		memCache:   map[string]NodeInfo{},
+		inflight:   map[string]*resolveCall{},
+		connection: o.connection,
 	}, nil
 }
 
-// Resolve returns the NodeInfo for addr.
+// Resolve returns the NodeInfo for addr, refusing any connection the policy does not permit.
+//
+// The address is judged before the document is fetched, because the document names where a request is sent.
+// The probe follows no redirect, so the document always comes from the address that was judged.
+// The published API base URL is judged before the document is cached.
+// It is judged again on the way out, so a cached document is judged under the policy in force now.
+func (r *Resolver) Resolve(ctx context.Context, addr string) (NodeInfo, error) {
+	if err := r.connection.CheckURL(addr); err != nil {
+		return NodeInfo{}, err
+	}
+
+	info, err := r.resolveCached(ctx, addr)
+	if err != nil {
+		return NodeInfo{}, err
+	}
+
+	if err := r.connection.CheckURL(info.APIBaseURL); err != nil {
+		return NodeInfo{}, err
+	}
+
+	return info, nil
+}
+
+// resolveCached returns the NodeInfo for addr.
 // Trailing slashes in addr are normalized away before lookup.
 // Concurrent callers for the same address are coalesced: the first
 // caller probes, every other caller waits for that probe's result and
 // sees the same NodeInfo (or the same error).
 // A failed probe is not memoized; the next caller retries the network.
-func (r *Resolver) Resolve(ctx context.Context, addr string) (NodeInfo, error) {
+func (r *Resolver) resolveCached(ctx context.Context, addr string) (NodeInfo, error) {
 	addr = strings.TrimRight(addr, "/")
 
 	r.mu.Lock()
@@ -144,14 +196,22 @@ func (r *Resolver) Resolve(ctx context.Context, addr string) (NodeInfo, error) {
 // this helper does no in-process memoization and is not safe to call
 // directly outside the Resolve flow.
 func (r *Resolver) resolveUncached(ctx context.Context, addr string) (NodeInfo, error) {
+	// A document the policy refuses must not reach memory,
+	// or correcting the node cannot restore access through this resolver.
 	if r.fileCache != nil {
-		if info, ok := r.fileCache.get(addr); ok {
+		if info, ok := r.fileCache.get(addr); ok && r.connection.CheckURL(info.APIBaseURL) == nil {
 			return info, nil
 		}
 	}
 
 	info, err := r.probe(ctx, addr)
 	if err != nil {
+		return NodeInfo{}, err
+	}
+
+	// The document names where a credential is later sent, so a refused one is not kept.
+	// Keeping it would outlive the misconfiguration it reports.
+	if err := r.connection.CheckURL(info.APIBaseURL); err != nil {
 		return NodeInfo{}, err
 	}
 
@@ -204,9 +264,9 @@ func (r *Resolver) fetchWithRetry(ctx context.Context, u string, attempts int) (
 }
 
 // probe fetches the discovery document for addr and turns it into a NodeInfo.
-// A 404 yields the documented defaults; any other non-2xx status, an
-// HTML body, malformed JSON, or a version mismatch becomes an error
-// rather than a silent fallback.
+// A 404 yields the documented defaults.
+// A redirect, any other non-2xx status, an HTML body, malformed JSON,
+// or a version mismatch becomes an error rather than a silent fallback.
 func (r *Resolver) probe(ctx context.Context, addr string) (NodeInfo, error) {
 	u, err := url.JoinPath(addr, WellKnownPath)
 	if err != nil {
@@ -221,6 +281,13 @@ func (r *Resolver) probe(ctx context.Context, addr string) (NodeInfo, error) {
 
 	if resp.StatusCode == http.StatusNotFound {
 		return defaultsFor(addr), nil
+	}
+	if resp.StatusCode >= http.StatusMultipleChoices && resp.StatusCode < http.StatusBadRequest {
+		return NodeInfo{}, fmt.Errorf(
+			"discovery: status %d from %s redirects the discovery document. A node must serve it at its own address",
+			resp.StatusCode,
+			u,
+		)
 	}
 	if resp.StatusCode != http.StatusOK {
 		return NodeInfo{}, fmt.Errorf("discovery: unexpected status %d from %s", resp.StatusCode, u)
@@ -319,6 +386,11 @@ func validate(info NodeInfo) error {
 		if _, err := strconv.ParseUint(port, 10, 16); err != nil {
 			return fmt.Errorf("api_base_url %q has an invalid port %q", info.APIBaseURL, port)
 		}
+	}
+	// A node does not get to choose what a request authenticates with,
+	// so an api_base_url carrying userinfo is refused rather than presented.
+	if parsed.User != nil {
+		return fmt.Errorf("api_base_url %q must contain no username and no password", info.APIBaseURL)
 	}
 	if info.APIVersion == "" {
 		return errors.New("api_version is required")

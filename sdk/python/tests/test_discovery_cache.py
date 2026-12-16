@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from cq.discovery._cache import Cache
+from cq.discovery._cache import CACHE_KEY_VERSION, Cache
 from cq.discovery._types import DEFAULT_CACHE_TTL_SECONDS, NodeInfo
 
 
@@ -223,9 +223,23 @@ class TestDisabledCache:
 
 
 class TestFilename:
-    def test_filename_is_sha256_hex_json(self, cache_dir: Path) -> None:
-        """The filename must be deterministic SHA-256 hex of the address plus .json."""
+    def test_filename_is_the_key_version_and_sha256_hex_json(self, cache_dir: Path) -> None:
+        """The filename must be the cache-key version, deterministic SHA-256 hex of the address, and .json."""
         cache = Cache(cache_dir=cache_dir, ttl_seconds=60)
         addr = "https://node.example.com"
-        expected = hashlib.sha256(addr.encode()).hexdigest() + ".json"
+        expected = f"{CACHE_KEY_VERSION}-{hashlib.sha256(addr.encode()).hexdigest()}.json"
         assert cache._filename(addr) == expected
+
+    def test_an_entry_from_the_released_scheme_is_ignored(self, cache_dir: Path) -> None:
+        """The released scheme named an entry by the hash of the address alone, under a client that judged no
+        connection.
+
+        Such an entry says nothing about the connection its document crossed, so it is not read.
+        """
+        cache = Cache(cache_dir=cache_dir, ttl_seconds=60)
+        addr = "https://node.example.com"
+        cache_dir.mkdir(parents=True)
+        legacy = cache_dir / (hashlib.sha256(addr.encode()).hexdigest() + ".json")
+        legacy.write_text(_make_info().model_dump_json())
+
+        assert cache.get(addr) is None, "an entry that states no cache-key version is not read"

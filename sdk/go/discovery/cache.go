@@ -11,8 +11,14 @@ import (
 	"time"
 )
 
+// cacheKeyVersion prefixes an entry's filename, so an entry written under earlier trust rules is never read.
+//
+// NOTE: bump this whenever a change alters what a cached document may be trusted for.
+// The released scheme wrote no prefix, so the first explicit version is v2.
+const cacheKeyVersion = "v2"
+
 // cache stores discovery results on disk, keyed by SHA-256 of the
-// user-supplied address.
+// user-supplied address under cacheKeyVersion.
 // Entries expire by file mtime plus the configured time-to-live (TTL).
 //
 // The on-disk format is one JSON file per address.
@@ -76,11 +82,11 @@ func (c *cache) invalidate(addr string) error {
 }
 
 // pathFor returns the on-disk path of the cache entry for addr.
-// The filename is the lowercase hex SHA-256 of the address so that
-// arbitrary URL characters never appear on disk.
+// The filename is cacheKeyVersion and the lowercase hex SHA-256 of
+// the address, so that arbitrary URL characters never appear on disk.
 func (c *cache) pathFor(addr string) string {
 	hash := sha256.Sum256([]byte(addr))
-	return filepath.Join(c.dir, fmt.Sprintf("%x.json", hash))
+	return filepath.Join(c.dir, fmt.Sprintf("%s-%x.json", cacheKeyVersion, hash))
 }
 
 // put writes info to disk as the cache entry for addr.
