@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/mozilla-ai/cq/sdk/go/env"
 )
 
 func runInstall(t *testing.T, args ...string) (string, error) {
@@ -55,7 +57,7 @@ func TestInstallCodexEndToEnd(t *testing.T) {
 	home := t.TempDir()
 	setTestHome(t, home)
 	bin := filepath.Join(t.TempDir(), "cq")
-	t.Setenv("CQ_INSTALL_BINARY", bin)
+	t.Setenv(env.InstallBinary, bin)
 
 	out, err := runInstall(t, "--target", "codex")
 	require.NoError(t, err)
@@ -89,7 +91,7 @@ func TestInstallCopilotEndToEnd(t *testing.T) {
 	home := t.TempDir()
 	setTestHome(t, home)
 	bin := filepath.Join(t.TempDir(), "cq")
-	t.Setenv("CQ_INSTALL_BINARY", bin)
+	t.Setenv(env.InstallBinary, bin)
 
 	out, err := runInstall(t, "--target", "copilot")
 	require.NoError(t, err)
@@ -113,7 +115,7 @@ func TestInstallClaudeDryRun(t *testing.T) {
 	home := t.TempDir()
 	setTestHome(t, home)
 	bin := filepath.Join(t.TempDir(), "cq")
-	t.Setenv("CQ_INSTALL_BINARY", bin)
+	t.Setenv(env.InstallBinary, bin)
 
 	setFakeClaude(t)
 
@@ -128,7 +130,7 @@ func TestInstallClaudeProjectDryRun(t *testing.T) {
 	home := t.TempDir()
 	setTestHome(t, home)
 	bin := filepath.Join(t.TempDir(), "cq")
-	t.Setenv("CQ_INSTALL_BINARY", bin)
+	t.Setenv(env.InstallBinary, bin)
 
 	setFakeClaude(t)
 
@@ -144,7 +146,7 @@ func TestInstallProjectRejectsMissingDirectory(t *testing.T) {
 	home := t.TempDir()
 	setTestHome(t, home)
 	bin := filepath.Join(t.TempDir(), "cq")
-	t.Setenv("CQ_INSTALL_BINARY", bin)
+	t.Setenv(env.InstallBinary, bin)
 
 	missing := filepath.Join(t.TempDir(), "missing")
 	_, err := runInstall(t, "--target", "claude", "--project", missing, "--dry-run")
@@ -155,7 +157,7 @@ func TestInstallProjectRejectsEmptyDirectory(t *testing.T) {
 	home := t.TempDir()
 	setTestHome(t, home)
 	bin := filepath.Join(t.TempDir(), "cq")
-	t.Setenv("CQ_INSTALL_BINARY", bin)
+	t.Setenv(env.InstallBinary, bin)
 
 	out, err := runInstall(t, "--target", "claude", "--project=", "--dry-run")
 	require.ErrorContains(t, err, "--project needs a directory")
@@ -166,7 +168,7 @@ func TestInstallProjectRejectsHostWithoutProjectSupport(t *testing.T) {
 	home := t.TempDir()
 	setTestHome(t, home)
 	bin := filepath.Join(t.TempDir(), "cq")
-	t.Setenv("CQ_INSTALL_BINARY", bin)
+	t.Setenv(env.InstallBinary, bin)
 
 	_, err := runInstall(t, "--target", "cursor", "--project", t.TempDir(), "--dry-run")
 	require.ErrorContains(t, err, "host cursor does not support project installs")
@@ -176,7 +178,7 @@ func TestInstallProjectTouchesNoHostWhenAnyHostLacksProjectSupport(t *testing.T)
 	home := t.TempDir()
 	setTestHome(t, home)
 	bin := filepath.Join(t.TempDir(), "cq")
-	t.Setenv("CQ_INSTALL_BINARY", bin)
+	t.Setenv(env.InstallBinary, bin)
 
 	out, err := runInstall(t, "--target", "claude", "--target", "cursor", "--project", t.TempDir(), "--dry-run")
 	require.ErrorContains(t, err, "host cursor does not support project installs")
@@ -190,7 +192,7 @@ func TestInstallClaudePrintsCompletedStepsBeforeAnError(t *testing.T) {
 	home := t.TempDir()
 	setTestHome(t, home)
 	bin := filepath.Join(t.TempDir(), "cq")
-	t.Setenv("CQ_INSTALL_BINARY", bin)
+	t.Setenv(env.InstallBinary, bin)
 	fake := t.TempDir()
 	script := "#!/bin/sh\nif [ \"$2\" = install ]; then exit 1; fi\nexit 0\n"
 	require.NoError(t, os.WriteFile(filepath.Join(fake, "claude"), []byte(script), 0o755))
@@ -206,7 +208,7 @@ func TestInstallClaudeDryRunFailsWithoutClaudeCLI(t *testing.T) {
 	home := t.TempDir()
 	setTestHome(t, home)
 	bin := filepath.Join(t.TempDir(), "cq")
-	t.Setenv("CQ_INSTALL_BINARY", bin)
+	t.Setenv(env.InstallBinary, bin)
 	t.Setenv("PATH", t.TempDir())
 
 	_, err := runInstall(t, "--target", "claude", "--dry-run")
@@ -217,7 +219,7 @@ func TestInstallCursorEndToEnd(t *testing.T) {
 	home := t.TempDir()
 	setTestHome(t, home)
 	bin := filepath.Join(t.TempDir(), "cq")
-	t.Setenv("CQ_INSTALL_BINARY", bin)
+	t.Setenv(env.InstallBinary, bin)
 
 	out, err := runInstall(t, "--target", "cursor")
 	require.NoError(t, err)
@@ -239,7 +241,7 @@ func TestInstallPiEndToEnd(t *testing.T) {
 	home := t.TempDir()
 	setTestHome(t, home)
 	bin := filepath.Join(t.TempDir(), "cq")
-	t.Setenv("CQ_INSTALL_BINARY", bin)
+	t.Setenv(env.InstallBinary, bin)
 
 	out, err := runInstall(t, "--target", "pi")
 	require.NoError(t, err)
@@ -273,7 +275,7 @@ func TestInstallOpencodeEndToEnd(t *testing.T) {
 	setTestHome(t, home)
 	t.Setenv("OPENCODE_CONFIG_DIR", "")
 	bin := filepath.Join(t.TempDir(), "cq")
-	t.Setenv("CQ_INSTALL_BINARY", bin)
+	t.Setenv(env.InstallBinary, bin)
 
 	out, err := runInstall(t, "--target", "opencode")
 	require.NoError(t, err)
@@ -318,7 +320,7 @@ func TestInstallDevinDesktopEndToEnd(t *testing.T) {
 	home := t.TempDir()
 	setTestHome(t, home)
 	bin := filepath.Join(t.TempDir(), "cq")
-	t.Setenv("CQ_INSTALL_BINARY", bin)
+	t.Setenv(env.InstallBinary, bin)
 
 	_, err := runInstall(t, "--target", "devin-desktop")
 	require.NoError(t, err)
