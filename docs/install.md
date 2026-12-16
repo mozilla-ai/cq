@@ -59,7 +59,7 @@ With no remote configured, knowledge stays local on the machine running the agen
 
 See [Remote storage](../README.md#remote-storage) for choosing between the hosted service and running your own server.
 
-> **The installer never writes these values.** `cq install` sets up the server entry, skill, and instructions, but it never writes `CQ_ADDR` or `CQ_API_KEY`. You add them yourself, where your host keeps them; see the per-host **Point at a remote server** snippet in the next section. Add only those variables, and leave the rest of what the installer wrote alone. In the examples, `/opt/homebrew/bin/cq` stands in for the path the installer detected — leave whatever path is already in your config.
+> **The installer never writes these values.** `cq install` sets up the server entry, skill, and instructions, but it never writes `CQ_ADDR` or `CQ_API_KEY`. You add them yourself, where your host keeps them; see the per-host **Point at a remote server** snippet in the next section. Change only what cq reads, and leave the rest of what the installer wrote alone. A server reached over plain `http` on a host that is not a loopback address also needs `--insecure-connection` on the `cq` command; see [Unencrypted connections are refused](../cli/README.md#unencrypted-connections-are-refused). In the examples, `/opt/homebrew/bin/cq` stands in for the path the installer detected — leave whatever path is already in your config.
 
 ## Per-host setup
 
