@@ -7,6 +7,7 @@ a warning or answering from local storage.
 
 from __future__ import annotations
 
+import logging
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -94,6 +95,13 @@ def test_the_discovery_client_carries_no_credential(tmp_path: Path, monkeypatch:
 
     for headers in probe_headers:
         assert "authorization" not in headers
+
+
+def test_a_supplied_logger_receives_the_connection_records(tmp_path: Path) -> None:
+    """A caller that supplies a logger also receives the records the connection rules produce."""
+    logger = logging.getLogger("cq.test.connection")
+    with Client(local_db_path=tmp_path / "local.db", logger=logger, insecure_connection=True) as client:
+        assert client._connection.logger is logger  # noqa: SLF001
 
 
 class _StaticResolver:

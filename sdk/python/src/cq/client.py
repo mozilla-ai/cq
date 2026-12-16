@@ -176,6 +176,7 @@ class Client:
         api_key = os.environ.get(env.API_KEY, "") if self._addr else ""
         self._connection: ConnectionPolicy = connection_policy(
             insecure_connection=insecure_connection,
+            logger=logger,
         )
         self._http: httpx.Client | None = None
         self._direct_http: httpx.Client | None = None

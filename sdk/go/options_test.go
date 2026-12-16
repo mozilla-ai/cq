@@ -1,6 +1,7 @@
 package cq
 
 import (
+	"bytes"
 	"io"
 	"log/slog"
 	"os"
@@ -120,6 +121,16 @@ func TestWithLoggerStoresOnConfig(t *testing.T) {
 	cfg, err := resolveConfig(WithLogger(logger))
 	require.NoError(t, err)
 	require.Same(t, logger, cfg.logger)
+}
+
+func TestWithLoggerReachesTheConnectionPolicy(t *testing.T) {
+	t.Parallel()
+	var records bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&records, nil))
+	cfg, err := resolveConfig(WithLogger(logger), WithInsecureConnection(true))
+	require.NoError(t, err)
+	require.NoError(t, cfg.connection.CheckURL("http://node.example.com"))
+	require.Contains(t, records.String(), "allowing an unencrypted connection")
 }
 
 // -- expandHome tests --

@@ -235,6 +235,10 @@ func resolveConfig(opts ...ClientOption) (*clientConfig, error) {
 		cfg.localDBPath = path
 	}
 
+	if cfg.logger != nil {
+		cfg.connectionOpts = append(cfg.connectionOpts, node.WithLogger(cfg.logger))
+	}
+
 	connection, err := node.NewConnectionPolicy(cfg.connectionOpts...)
 	if err != nil {
 		return nil, err
