@@ -201,7 +201,7 @@ def test_addr_exposes_its_normalized_parts() -> None:
     assert addr.normalized == "https://example.com/cq"
 
 
-# An argument that is not None wins over the default, which refuses the connection.
+# A value an argument supplies wins over the default, which refuses the connection.
 # The Go SDK pins the same three cases.
 @pytest.mark.parametrize(
     ("supplied", "allowed"),
@@ -215,7 +215,7 @@ def test_connection_policy_a_supplied_value_wins_over_the_default(
     supplied: bool | None,
     allowed: bool,
 ) -> None:
-    policy = connection_policy(insecure_connection=supplied)
+    policy = connection_policy() if supplied is None else connection_policy(insecure_connection=supplied)
 
     if allowed:
         policy.check_url("http://node.example.com")
