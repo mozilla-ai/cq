@@ -5,6 +5,8 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"testing"
+
+	"github.com/mozilla-ai/cq/sdk/go/env"
 )
 
 // testSetup configures env vars and flag state for an isolated test client.
@@ -12,9 +14,9 @@ func testSetup(t *testing.T) {
 	t.Helper()
 
 	dbPath := filepath.Join(t.TempDir(), "test.db")
-	t.Setenv(envVarDBPath, dbPath)
-	t.Setenv(envVarAddr, "")
-	t.Setenv(envVarAPIKey, "")
+	t.Setenv(env.LocalDBPath, dbPath)
+	t.Setenv(env.Addr, "")
+	t.Setenv(env.APIKey, "")
 
 	// Set package-level flag vars that newCLIClient reads.
 	setFlag(t, &flagDBPath, dbPath)
@@ -40,7 +42,7 @@ func withFakeRemote(t *testing.T, handler http.Handler) {
 
 	srv := httptest.NewServer(withDiscoveryNotFound(handler))
 	t.Cleanup(srv.Close)
-	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv(env.XDGCacheHome, t.TempDir())
 	setFlag(t, &flagAddr, srv.URL)
 }
 

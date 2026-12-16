@@ -6,89 +6,173 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/mozilla-ai/cq/sdk/go/node"
+
 	"github.com/mozilla-ai/cq/cli/internal/credstore"
 )
 
+const (
+	// ServerRevokeNone asks the server for no revocation, so only local credentials are cleared.
+	ServerRevokeNone ServerRevocation = iota
+
+	// ServerRevokeSession asks the server to invalidate the session for this device.
+	ServerRevokeSession
+
+	// ServerRevokeAllDevices asks the server to invalidate the session on every device.
+	ServerRevokeAllDevices
+)
+
+// ServerRevocation states what a sign-out asks the server to invalidate.
+type ServerRevocation int
+
 // LogoutConfig gathers the inputs to Logout.
 type LogoutConfig struct {
-	// Store is the credstore to clear.
+	// Store holds the credentials to clear.
 	Store credstore.Store
 
-	// Client is the platform HTTP client. Required only when Revoke is
-	// true.
-	Client Client
+	// ClientFor builds the platform client for one node.
+	// Required for every ServerRevocation but ServerRevokeNone.
+	ClientFor func(addr node.Addr) Client
 
-	// Revoke asks the platform to invalidate the current session before
-	// local credentials are deleted.
-	Revoke bool
+	// ServerRevocation is what the server is asked to invalidate before local credentials are deleted.
+	ServerRevocation ServerRevocation
 
-	// AllDevices requests server-side revocation across every device.
-	// Ignored unless Revoke is true.
-	AllDevices bool
-
-	// Out receives the user-facing acknowledgement. Defaults to
-	// io.Discard when nil.
-	Out io.Writer
+	// AllNodes clears every node the store holds, including any value no address names.
+	AllNodes bool
 }
 
-// Logout clears locally-stored session credentials.
+// Logout clears the credentials held for addr, or for every node when cfg.AllNodes is set.
+// Setting cfg.AllNodes ignores addr, so clearing every node needs no caller to drop the address first.
 //
-// When Revoke is true, Logout first asks the platform to invalidate the
-// current session, then clears local credentials. Non-401 revocation
-// failures leave local credentials untouched so the user can retry.
-func Logout(ctx context.Context, p LogoutConfig) error {
-	out := p.Out
-	if out == nil {
-		out = io.Discard
+// For every ServerRevocation but ServerRevokeNone, each node is asked to invalidate its session first.
+// A node that refuses keeps its credentials, so the sign-out can be retried.
+//
+// NOTE: A zero addr names no node, so the only node that holds credentials is cleared.
+// ErrNotSignedIn reports that none holds any, and AmbiguousNodeError reports that several do.
+func Logout(ctx context.Context, w io.Writer, cfg LogoutConfig, addr node.Addr) error {
+	if w == nil {
+		w = io.Discard
 	}
 
-	clearAndReport := func(msg string) error {
-		if err := p.Store.Delete(); err != nil {
-			return fmt.Errorf("clearing credentials: %w", err)
+	// Return early if server-side revocation is not required, and we're logging out of all nodes.
+	// Nothing has to be read to clear everything, which is the only route to a store that cannot be read.
+	if cfg.ServerRevocation == ServerRevokeNone && cfg.AllNodes {
+		if err := cfg.Store.DeleteAll(); err != nil {
+			return fmt.Errorf("deleting all credentials: %w", err)
 		}
 
-		_, _ = fmt.Fprintln(out, msg)
+		_, _ = fmt.Fprintln(w, "Signed out: local credentials removed for all nodes")
 
 		return nil
 	}
 
-	if !p.Revoke {
-		return clearAndReport("Signed out (local credentials cleared).")
+	// Select the node credentials to operate on.
+	ncs, err := selectNodeCredentials(cfg, addr)
+	if err != nil {
+		return err
 	}
 
-	creds, err := p.Store.Load()
-	if err != nil {
-		if errors.Is(err, credstore.ErrNotFound) {
-			_, _ = fmt.Fprintln(out, "Signed out (local credentials already absent).")
+	var errs []error
 
-			return nil
+	revoked, err := revokeNodeCredentials(ctx, w, cfg, ncs)
+	if err != nil {
+		errs = append(errs, fmt.Errorf("revocation: %w", err))
+	}
+
+	// Delete everything only when every node was revoked, so a node that refused keeps its credential.
+	if cfg.AllNodes && len(revoked) == len(ncs) {
+		if err := cfg.Store.DeleteAll(); err != nil {
+			return fmt.Errorf("deleting all credentials: %w", err)
 		}
 
-		return fmt.Errorf("loading credentials: %w", err)
+		_, _ = fmt.Fprintln(w, "Signed out: local credentials removed for all nodes")
+
+		return nil
 	}
 
-	if creds.SessionJWT == "" {
-		return clearAndReport("Signed out (local credentials cleared).")
-	}
+	// Delete each remaining locally stored cred.
+	for _, n := range revoked {
+		local, err := cfg.Store.Delete(n.Addr)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("clearing credentials (%s): %w", n.Addr, err))
 
-	if p.Client == nil {
-		return errors.New("auth: Logout with Revoke requires Client")
-	}
-
-	err = p.Client.Logout(ctx, creds.SessionJWT, p.AllDevices)
-	if err != nil {
-		if errors.Is(err, ErrSessionExpired) {
-			return clearAndReport(
-				"Signed out locally. Session was already expired or invalid, so server revocation could not be confirmed.",
-			)
+			continue
 		}
 
-		return fmt.Errorf("revoking server session: %w", err)
+		_, _ = fmt.Fprintf(w, "Signed out (%s): removed local credentials: %t\n", n.Addr, local)
 	}
 
-	if p.AllDevices {
-		return clearAndReport("Signed out (server session revoked on all devices; local credentials cleared).")
+	return errors.Join(errs...)
+}
+
+// revokeNodeCredentials asks each node to invalidate its session and returns those that are safe to clear.
+//
+// NOTE: A node reporting ErrSessionExpired holds no session left to revoke, so it counts as revoked.
+func revokeNodeCredentials(
+	ctx context.Context,
+	w io.Writer,
+	cfg LogoutConfig,
+	ncs []credstore.NodeCredential,
+) ([]credstore.NodeCredential, error) {
+	if cfg.ServerRevocation == ServerRevokeNone {
+		return ncs, nil // Nothing to revoke.
 	}
 
-	return clearAndReport("Signed out (server session revoked; local credentials cleared).")
+	var (
+		errs    []error
+		revoked []credstore.NodeCredential
+	)
+
+	revokeAllDevices := cfg.ServerRevocation == ServerRevokeAllDevices
+
+	for _, n := range ncs {
+		if err := ctx.Err(); err != nil {
+			return revoked, err
+		}
+
+		client := cfg.ClientFor(n.Addr)
+		err := client.Logout(ctx, n.Credential.SessionJWT, revokeAllDevices)
+		if err != nil && !errors.Is(err, ErrSessionExpired) {
+			errs = append(errs, fmt.Errorf("logout (%s): %w", n.Addr, err))
+			continue
+		}
+
+		_, _ = fmt.Fprintf(w, "Revoked server session (%s): all devices: %t\n", n.Addr, revokeAllDevices)
+
+		revoked = append(revoked, n)
+	}
+
+	return revoked, errors.Join(errs...)
+}
+
+// selectNodeCredentials returns the node credentials a sign-out acts on.
+func selectNodeCredentials(cfg LogoutConfig, addr node.Addr) ([]credstore.NodeCredential, error) {
+	creds, err := cfg.Store.Load()
+	if err != nil {
+		return nil, fmt.Errorf("loading credentials: %w", err)
+	}
+
+	if cfg.AllNodes {
+		return creds.All(), nil
+	}
+
+	if addr.IsValid() {
+		c, ok := creds.ByAddr(addr)
+		if !ok {
+			return nil, fmt.Errorf("credential not found for requested address: %s", addr)
+		}
+
+		return []credstore.NodeCredential{{Addr: addr, Credential: c}}, nil
+	}
+
+	addrs := creds.Addrs()
+
+	switch len(addrs) {
+	case 0:
+		return nil, ErrNotSignedIn
+	case 1:
+		return creds.All(), nil
+	default:
+		return nil, &AmbiguousNodeError{Addrs: addrs}
+	}
 }

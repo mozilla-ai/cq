@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	cq "github.com/mozilla-ai/cq/sdk/go"
+	"github.com/mozilla-ai/cq/sdk/go/env"
 
 	"github.com/mozilla-ai/cq/cli/mcpserver"
 )
@@ -38,9 +39,9 @@ func newMCPTestClient(t *testing.T, srv *mcpserver.Server) *client.Client {
 func newSDKClient(t *testing.T) *cq.Client {
 	t.Helper()
 
-	t.Setenv("CQ_ADDR", "")
-	t.Setenv("CQ_API_KEY", "")
-	t.Setenv("CQ_LOCAL_DB_PATH", "")
+	t.Setenv(env.Addr, "")
+	t.Setenv(env.APIKey, "")
+	t.Setenv(env.LocalDBPath, "")
 
 	path := filepath.Join(t.TempDir(), "local.db")
 	c, err := cq.NewClient(cq.WithLocalDBPath(path))

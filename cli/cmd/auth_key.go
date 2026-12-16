@@ -16,6 +16,12 @@ import (
 	"github.com/mozilla-ai/cq/cli/internal/credstore"
 )
 
+// ttlEchoMax bounds how many bytes of the user-supplied --ttl value
+// appear in any error message, so an attacker-controlled megabyte
+// input cannot produce a megabyte error string in cobra output or
+// logs. Matches the truncation budget in sdk/go/ttl.Parse.
+const ttlEchoMax = 64
+
 // authKeyCreateLongDoc is the help text shown for cq auth key create.
 var authKeyCreateLongDoc = `Create a new API key.
 
@@ -199,11 +205,11 @@ func newAuthKeyRevokeCmd(cfg authOptions) *cobra.Command {
 	}
 }
 
-// authKeySetup resolves the platform address, opens the credential
-// store, loads the session JWT, and builds the platform client. It
-// centralises the prerequisites every auth key subcommand shares.
+// authKeySetup resolves the node, opens the credential store, loads the session JWT held for that node,
+// and builds the platform client.
+// It centralizes the prerequisites every auth key subcommand shares.
 func authKeySetup(cfg authOptions) (auth.Client, string, error) {
-	addr, err := requireAuthAddr()
+	nodeCfg, err := newNodeConfig()
 	if err != nil {
 		return nil, "", err
 	}
@@ -214,19 +220,36 @@ func authKeySetup(cfg authOptions) (auth.Client, string, error) {
 	}
 
 	creds, err := store.Load()
-	if err != nil {
-		if errors.Is(err, credstore.ErrNotFound) {
-			return nil, "", errors.New(`not signed in. Run "cq auth login <provider>" first`)
-		}
+	if errors.Is(err, credstore.ErrUnreadable) {
+		return nil, "", errCredentialsUnreadable
+	}
 
+	if err != nil {
 		return nil, "", fmt.Errorf("loading credentials: %w", err)
 	}
 
-	if creds.SessionJWT == "" {
-		return nil, "", errors.New(`stored credentials missing session JWT. Run "cq auth login <provider>" again`)
+	addr := nodeCfg.addr
+	addrs := creds.Addrs()
+
+	var nc credstore.NodeCredential
+
+	switch {
+	case addr.IsValid():
+		c, ok := creds.ByAddr(addr)
+		if !ok {
+			return nil, "", fmt.Errorf(`not signed in to %s. Run "cq auth login <provider>" first`, addr)
+		}
+
+		nc = credstore.NodeCredential{Addr: addr, Credential: c}
+	case len(addrs) == 1:
+		nc = creds.All()[0]
+	case len(addrs) > 1:
+		return nil, "", newErrAmbiguousNode(addrs)
+	default:
+		return nil, "", errNotSignedIn
 	}
 
-	return cfg.newClient(addr), creds.SessionJWT, nil
+	return cfg.newClient(nc.Addr, nodeCfg.connection), nc.Credential.SessionJWT, nil
 }
 
 // formatKeyStatus returns a single-word status for the key suitable for
@@ -255,12 +278,6 @@ func formatLabels(labels []string) string {
 
 	return strings.Join(labels, ",")
 }
-
-// ttlEchoMax bounds how many bytes of the user-supplied --ttl value
-// appear in any error message, so an attacker-controlled megabyte
-// input cannot produce a megabyte error string in cobra output or
-// logs. Matches the truncation budget in sdk/go/ttl.Parse.
-const ttlEchoMax = 64
 
 // parseTTL is a thin CLI-facing wrapper around ttl.Parse that maps the
 // SDK's typed errors into --ttl-prefixed cobra messages. The SDK owns

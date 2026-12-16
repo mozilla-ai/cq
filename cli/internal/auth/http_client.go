@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/mozilla-ai/cq/sdk/go/discovery"
+	"github.com/mozilla-ai/cq/sdk/go/node"
 )
 
 // errorBodyByteLimit caps how much of an error response body mapError
@@ -30,13 +31,14 @@ var _ Client = (*httpClient)(nil)
 // It is an interface so tests can inject a static resolver without
 // touching the disk or the network.
 type apiResolver interface {
+	// Resolve returns the node information published at addr.
 	Resolve(ctx context.Context, addr string) (discovery.NodeInfo, error)
 }
 
 // httpClient is the HTTP-backed Client used in production. Tests
 // substitute their own implementation of the Client interface.
 type httpClient struct {
-	addr     string
+	addr     node.Addr
 	http     *http.Client
 	resolver apiResolver
 }
@@ -230,18 +232,17 @@ func (c *httpClient) RevokeAPIKey(ctx context.Context, jwt string, keyID string)
 	return nil
 }
 
-// newRequest builds a JSON request rooted at the node's resolved API
-// base URL.
-// path is the version-less resource path; any pre-escaped segments
-// (for example url.PathEscape output) are preserved verbatim, and a
-// trailing "?query=..." is split off so url.JoinPath does not
-// percent-encode the separator into the path.
-// body is JSON-marshalled and the appropriate Content-Type header is
-// set when non-nil.
-// Authorization headers are not set here; callers add them on the
-// returned request when the route requires authentication.
+// newRequest builds a JSON request rooted at the node's resolved API base URL. path is the version-less resource path;
+// any pre-escaped segments (for example url.PathEscape output) are preserved verbatim,
+// and a trailing "?query=..." is split off so url.JoinPath does not percent-encode the separator into the path. body is
+// JSON-marshalled and the appropriate Content-Type header is set when non-nil.
+// Authorization headers are not set here;
+// callers add them on the returned request when the route requires authentication.
+//
+// NOTE: Every route either carries a session token or returns one, so the resolver is built with a policy that
+// refuses a destination the token may not cross. The node chooses that destination, not the caller's address.
 func (c *httpClient) newRequest(ctx context.Context, method, path string, body any) (*http.Request, error) {
-	info, err := c.resolver.Resolve(ctx, c.addr)
+	info, err := c.resolver.Resolve(ctx, c.addr.String())
 	if err != nil {
 		return nil, fmt.Errorf("resolving API base URL: %w", err)
 	}

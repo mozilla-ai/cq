@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/mozilla-ai/cq/sdk/go/node"
 )
 
 // ErrInvalidGrant is returned by the exchange step when the platform
@@ -11,6 +13,9 @@ import (
 // collapses unknown-code, wrong-verifier, and replay into one wire
 // response, so callers cannot distinguish among them.
 var ErrInvalidGrant = errors.New("auth: invalid grant")
+
+// ErrNotSignedIn is returned by Status and Logout when no node holds credentials.
+var ErrNotSignedIn = errors.New("auth: not signed in")
 
 // ErrProviderRequired is returned by Login when the supplied
 // configuration does not name an OAuth provider. The internal package
@@ -34,6 +39,18 @@ var ErrSessionExpired = errors.New("auth: session expired or invalid")
 // ErrUsernameAlreadySet is returned by ClaimUsername when the user has
 // previously claimed a username and the server refuses a second claim.
 var ErrUsernameAlreadySet = errors.New("auth: username already set")
+
+// AmbiguousNodeError is returned by Logout when no address names a node and several hold credentials.
+// The internal package stays out of the business of naming CLI flags, so callers turn Addrs into a hint.
+type AmbiguousNodeError struct {
+	// Addrs are the nodes that hold credentials.
+	Addrs node.Addrs
+}
+
+// Error implements the error interface.
+func (e *AmbiguousNodeError) Error() string {
+	return fmt.Sprintf("auth: several nodes hold credentials: %s", e.Addrs)
+}
 
 // APIKeyLimitReachedError is returned by CreateAPIKey when the user
 // already holds the platform's maximum number of active keys (HTTP 409).

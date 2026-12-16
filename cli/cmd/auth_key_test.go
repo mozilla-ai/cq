@@ -15,13 +15,16 @@ import (
 	"github.com/mozilla-ai/cq/cli/internal/credstore"
 )
 
-// signedInStore returns a memStore preloaded with a session JWT, the
-// usual prerequisite for any `cq auth key` subcommand.
-func signedInStore(t *testing.T) *memStore {
+// signedInStore returns a store holding a session JWT for the test node,
+// the usual prerequisite for any `cq auth key` subcommand.
+func signedInStore(t *testing.T) credstore.Store {
 	t.Helper()
 
-	s := &memStore{}
-	require.NoError(t, s.Save(credstore.Credentials{SessionJWT: "test-jwt", Username: "alice"}))
+	s := newMemStore()
+	require.NoError(t, s.Save(credstore.NodeCredential{
+		Addr:       testNode(t),
+		Credential: credstore.Credential{SessionJWT: "test-jwt", Username: "alice"},
+	}))
 
 	return s
 }
@@ -31,7 +34,7 @@ func signedInStore(t *testing.T) *memStore {
 func runKey(t *testing.T, client auth.Client, store credstore.Store, args ...string) (string, string, error) {
 	t.Helper()
 	testSetup(t)
-	setFlag(t, &flagAddr, "https://platform.example.com")
+	setFlag(t, &flagAddr, testAddr)
 
 	cmd := NewAuthCmd(stubStore(store), stubClient(client))
 	cmd.SetArgs(append([]string{"key"}, args...))
@@ -268,9 +271,13 @@ func TestAuthKeyCreate_RequiresName_EmitsCobraMissingFlagError(t *testing.T) {
 func TestAuthKeyCreate_NotSignedIn_HintsCqAuthLogin(t *testing.T) {
 	client := &stubAuthClient{}
 
-	_, stderr, err := runKey(t, client, &memStore{}, "create", "--name", "k", "--ttl", "30d")
-	require.EqualError(t, err, `not signed in. Run "cq auth login <provider>" first`)
-	require.Equal(t, "Error: not signed in. Run \"cq auth login <provider>\" first\n", stderr)
+	_, stderr, err := runKey(t, client, newMemStore(), "create", "--name", "k", "--ttl", "30d")
+	require.EqualError(t, err, `not signed in to https://platform.example.com. Run "cq auth login <provider>" first`)
+	require.Equal(
+		t,
+		"Error: not signed in to https://platform.example.com. Run \"cq auth login <provider>\" first\n",
+		stderr,
+	)
 }
 
 // TestAuthKeyCreate_SessionExpired_PromptsToReLogin pins the stderr
@@ -429,9 +436,23 @@ func TestAuthKeyList_JSONRendersIndentedEnvelope(t *testing.T) {
 func TestAuthKeyList_NotSignedIn_HintsCqAuthLogin(t *testing.T) {
 	client := &stubAuthClient{}
 
-	_, stderr, err := runKey(t, client, &memStore{}, "list")
-	require.EqualError(t, err, `not signed in. Run "cq auth login <provider>" first`)
-	require.Equal(t, "Error: not signed in. Run \"cq auth login <provider>\" first\n", stderr)
+	_, stderr, err := runKey(t, client, newMemStore(), "list")
+	require.EqualError(t, err, `not signed in to https://platform.example.com. Run "cq auth login <provider>" first`)
+	require.Equal(
+		t,
+		"Error: not signed in to https://platform.example.com. Run \"cq auth login <provider>\" first\n",
+		stderr,
+	)
+}
+
+// Signing in again writes a new credential beside the one this release cannot read,
+// so the user is told to clear it rather than to sign in over the top of it.
+func TestAuthKeyList_CredentialsItCannotRead_NameTheRemedy(t *testing.T) {
+	client := &stubAuthClient{}
+
+	_, stderr, err := runKey(t, client, unreadableStore{err: credstore.ErrUnreadable}, "list")
+	require.ErrorIs(t, err, errCredentialsUnreadable)
+	require.Contains(t, stderr, `cq auth logout --all-nodes`)
 }
 
 // TestAuthKeyList_SessionExpired_PromptsToReLogin pins the same
