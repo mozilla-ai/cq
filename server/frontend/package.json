@@ -28,7 +28,7 @@
     "@vitejs/plugin-react": "^6.0.1",
     "happy-dom": "^21.0.4",
     "tailwindcss": "^4.2.1",
-    "typescript": "~5.9.3",
+    "typescript": "~7.0.2",
     "vite": "^8.1.6",
     "vitest": "^4.1.12"
   },
