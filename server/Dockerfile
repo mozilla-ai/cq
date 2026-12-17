@@ -7,11 +7,17 @@
 
 FROM node:26-slim AS frontend
 
-RUN corepack enable && corepack prepare pnpm@latest --activate
+# Node 25 and later do not bundle Corepack, so it is installed from npm.
+RUN npm install -g corepack@0.37.0 && corepack enable
 
 WORKDIR /build
 
 COPY frontend/package.json frontend/pnpm-lock.yaml ./
+
+# NOTE: This must follow the package.json copy.
+# Corepack reads the pinned pnpm version from the packageManager field.
+RUN corepack prepare --activate
+
 RUN pnpm install --frozen-lockfile
 
 COPY frontend/ .
@@ -19,7 +25,8 @@ RUN pnpm build
 
 # --- Stage 2: Python backend with embedded frontend. ---
 
-FROM python:3.15.2-slim
+# The test matrix covers up to Python 3.13, so the image does not run ahead of it.
+FROM python:3.13.18-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends sqlite3 \
     && rm -rf /var/lib/apt/lists/*
