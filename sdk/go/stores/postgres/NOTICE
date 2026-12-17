@@ -4,7 +4,7 @@ Copyright 2026 Mozilla AI
 This product includes the following third-party software.
 
 ================================================================================
-github.com/dustin/go-humanize v1.0.1
+github.com/dustin/go-humanize v1.1.0
 License: MIT
 ================================================================================
 
@@ -216,7 +216,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
 ================================================================================
-golang.org/x/sync/semaphore v0.20.0
+golang.org/x/sync/semaphore v0.24.0
 License: BSD-3-Clause
 ================================================================================
 
@@ -250,7 +250,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
 ================================================================================
-golang.org/x/sys/unix v0.46.0
+golang.org/x/sys/unix v0.49.0
 License: BSD-3-Clause
 ================================================================================
 
@@ -318,7 +318,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
 ================================================================================
-modernc.org/libc v1.73.4
+modernc.org/libc v1.80.1
 License: BSD-3-Clause
 ================================================================================
 
@@ -386,7 +386,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
 ================================================================================
-modernc.org/memory v1.11.0
+modernc.org/memory v1.12.1
 License: BSD-3-Clause
 ================================================================================
 
@@ -420,7 +420,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
 ================================================================================
-modernc.org/sqlite v1.53.0
+modernc.org/sqlite v1.64.0
 License: BSD-3-Clause
 ================================================================================
 
