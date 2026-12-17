@@ -148,7 +148,7 @@ The request itself goes to the API base URL the node publishes through the disco
 
 `cq auth logout --all-nodes` removes all node credentials, including credentials not associated with a known node address. It ignores `--addr` and `CQ_ADDR`. With `--revoke` it asks each node to invalidate its session first. A node whose revocation fails keeps its credentials, so you can retry.
 
-Run `cq auth logout --all-nodes` once after upgrading from an earlier release, then sign in again. Any command that needs your credentials reports this remedy when it cannot read what is stored.
+Run `cq auth logout --all-nodes` once after upgrading from an earlier release, then sign in again. Any command that needs your credentials reports this remedy when it cannot read what is stored. Adding `--revoke` to that command revokes nothing, because this release cannot read the token an earlier release wrote, so the server session stays valid until it expires on its own. Sign out with `cq auth logout --revoke` before upgrading to revoke it.
 
 ### Unencrypted connections are refused
 
