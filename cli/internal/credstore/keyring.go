@@ -69,7 +69,7 @@ func newKeyringStore(dir string) (*keyringStore, error) {
 func (s *keyringStore) delete(key string) (bool, error) {
 	// The secret goes first, so an interruption cannot leave a secret that nothing lists.
 	err := keyringCall(func() error {
-		return gokeyring.Delete(keyringService, key)
+		return gokeyring.Delete(keyringService, keyringAccount(key))
 	})
 	if err != nil && !errors.Is(err, errNoSecret) {
 		return false, fmt.Errorf("removing the stored credentials: %w", err)
@@ -173,7 +173,7 @@ func (s *keyringStore) save(key string, blob string) error {
 	}
 
 	err = keyringCall(func() error {
-		return gokeyring.Set(keyringService, key, blob)
+		return gokeyring.Set(keyringService, keyringAccount(key), blob)
 	})
 	if err == nil {
 		return nil
@@ -197,7 +197,7 @@ func (s *keyringStore) secret(key string) (string, error) {
 
 	err := keyringCall(func() error {
 		var err error
-		held, err = gokeyring.Get(keyringService, key)
+		held, err = gokeyring.Get(keyringService, keyringAccount(key))
 
 		return err
 	})
@@ -246,6 +246,14 @@ func (s *keyringStore) unlistKey(key string) error {
 	}
 
 	return nil
+}
+
+// keyringAccount returns the account name the keyring holds key under.
+//
+// The name carries key, so a user browsing the keyring sees the node address.
+// It ends in a digest of key, which keeps two keys apart on a backend that compares account names without case.
+func keyringAccount(key string) string {
+	return fmt.Sprintf("%s#%x", key, sha256.Sum256([]byte(key)))
 }
 
 // keyringCall carries out one keyring operation, capped with keyringTimeout.

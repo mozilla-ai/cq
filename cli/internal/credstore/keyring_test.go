@@ -20,7 +20,7 @@ var errMockKeyring = errors.New("keyring unavailable")
 func heldSecret(t *testing.T, key string) (string, bool) {
 	t.Helper()
 
-	secret, err := gokeyring.Get(keyringService, key)
+	secret, err := gokeyring.Get(keyringService, keyringAccount(key))
 	if errors.Is(err, gokeyring.ErrNotFound) {
 		return "", false
 	}
@@ -190,7 +190,7 @@ func TestKeyringStore_LoadAll_SkipsAKeyThatHoldsNothing(t *testing.T) {
 	require.NoError(t, store.save(testAddr, `{"a":1}`))
 
 	// An interrupted save leaves this state. The key is listed and its secret is not held.
-	require.NoError(t, gokeyring.Delete(keyringService, testAddr))
+	require.NoError(t, gokeyring.Delete(keyringService, keyringAccount(testAddr)))
 
 	records, err := store.loadAll()
 	require.NoError(t, err)
@@ -262,7 +262,7 @@ func TestKeyringStore_Delete_IsIdempotent(t *testing.T) {
 func TestKeyringStore_Delete_UnlistsAKeyThatHoldsNoSecret(t *testing.T) {
 	store := newMockKeyringStore(t)
 	require.NoError(t, store.save(testAddr, `{}`))
-	require.NoError(t, gokeyring.Delete(keyringService, testAddr))
+	require.NoError(t, gokeyring.Delete(keyringService, keyringAccount(testAddr)))
 
 	held, err := store.delete(testAddr)
 	require.NoError(t, err)
@@ -368,8 +368,20 @@ func TestKeyringStore_NamesEachEntryAfterItsNode(t *testing.T) {
 	for _, addr := range []node.Addr{alpha, beta} {
 		record, held := heldSecret(t, addr.String())
 		require.Truef(t, held, "the keyring holds an entry named %s", addr)
+		require.Contains(t, keyringAccount(addr.String()), addr.String(), "a browsing user reads the address")
 		require.Contains(t, record, "session_jwt", "that entry holds the node's own credentials")
 	}
+}
+
+// Windows Credential Manager documents its target names as case-insensitive,
+// so two addresses that differ only in case must not name one entry between them.
+func TestKeyringStore_NamesTwoAddressesApartWhenOnlyTheirCaseDiffers(t *testing.T) {
+	t.Parallel()
+
+	lower := keyringAccount("https://node.example.com/a")
+	upper := keyringAccount("https://node.example.com/A")
+
+	require.NotEqual(t, strings.ToLower(lower), strings.ToLower(upper))
 }
 
 // One record this release cannot read leaves the rest of the store in doubt, so none of it is reported.
