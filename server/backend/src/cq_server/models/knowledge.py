@@ -10,7 +10,7 @@ class FlagRequest(BaseModel):
     """Request body for flagging a knowledge unit."""
 
     reason: FlagReason
-    duplicate_of: str | None = None
+    duplicate_of: str | None = Field(default=None, pattern=r"^ku_[0-9a-f]{32}$")
 
     @model_validator(mode="after")
     def _validate_duplicate_requires_reference(self) -> "FlagRequest":
