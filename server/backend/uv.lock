@@ -254,16 +254,16 @@ wheels = [
 
 [[package]]
 name = "cq-sdk"
-version = "0.21.2"
+version = "0.24.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "cq-schema" },
     { name = "httpx" },
     { name = "pydantic" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/ae/aa/3b84c6aec1bd9dbbf752eb0b8cb75dfd5ea3dbfdbaf0702d4081770885f2/cq_sdk-0.21.2.tar.gz", hash = "sha256:0bc69f0849a49a8a73560f1b762c67fdfe7d1ee7f896a04a3d01e4719dff301e", size = 88809, upload-time = "2026-11-04T15:46:53.449Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/34/54/c1e2aa40efa68d8b08c0bf26a8142bddf5274830dcef9aa9e68d24d38e0c/cq_sdk-0.24.0.tar.gz", hash = "sha256:f039089aec832bc1aef56c934cd3422fc305399592e3c6569c10bb2755e6a5b9", size = 109703, upload-time = "2026-12-17T13:10:09.659Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/6a/1e/f18ea550ff880daff1d8f0c1719c50f0ca8bd24233e412e5ece16cccf078/cq_sdk-0.21.2-py3-none-any.whl", hash = "sha256:fb0bf891443f34dfb6e4152c08868a608be6b67a04abab1c0ba385332aac5853", size = 61115, upload-time = "2026-11-04T15:46:52.095Z" },
+    { url = "https://files.pythonhosted.org/packages/0e/c1/2630410d1fc58a93b147fac4b3b633eee8339c2ddcdc81636220fbda1ac9/cq_sdk-0.24.0-py3-none-any.whl", hash = "sha256:a6a25740ad3441e5bdac35e6a33e89f663cf80387f3ecaa706f9e79f25153bfd", size = 72545, upload-time = "2026-12-17T13:10:08.527Z" },
 ]
 
 [[package]]
@@ -320,7 +320,7 @@ tests = [
 requires-dist = [
     { name = "alembic", specifier = ">=1.18.4,<2" },
     { name = "bcrypt", specifier = ">=5.0" },
-    { name = "cq-sdk", specifier = "~=0.21.2" },
+    { name = "cq-sdk", specifier = "~=0.24.0" },
     { name = "fastapi" },
     { name = "httpx", marker = "extra == 'semsearch'" },
     { name = "numpy", marker = "extra == 'semsearch'", specifier = "==2.*" },
