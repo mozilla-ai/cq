@@ -7,11 +7,17 @@
 
 FROM node:26-slim AS frontend
 
-RUN corepack enable && corepack prepare pnpm@latest --activate
+# Node 25 and later do not bundle Corepack, so it is installed from npm.
+RUN npm install -g corepack@0.37.0 && corepack enable
 
 WORKDIR /build
 
 COPY frontend/package.json frontend/pnpm-lock.yaml ./
+
+# NOTE: This must follow the package.json copy.
+# Corepack reads the pinned pnpm version from the packageManager field.
+RUN corepack prepare --activate
+
 RUN pnpm install --frozen-lockfile
 
 COPY frontend/ .
