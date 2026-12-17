@@ -1,7 +1,7 @@
 # Development
 
 {% hint style="info" icon="tag" %}
-Version: 0.20.1
+Version: 0.24.0
 {% endhint %}
 
 ## Requirements

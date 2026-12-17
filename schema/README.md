@@ -1,7 +1,7 @@
 # Schema Reference
 
 {% hint style="info" icon="tag" %}
-Version: v0.3.1
+Version: v0.4.1
 {% endhint %}
 
 Canonical [JSON Schema](https://json-schema.org/draft/2020-12/schema) definitions for the cq wire protocol. Every SDK, server, and plugin implementation validates against these schemas; they are the single source of truth for the shapes that cross process and network boundaries.
@@ -204,7 +204,7 @@ Review workflow types for the knowledge unit review pipeline.
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `counts` | StatusCounts | yes | Counts by review status (pending, approved, rejected). |
+| `counts` | StatusCounts | yes | Counts by review status (pending, approved, rejected, revoked). |
 | `domains` | object | yes | Count of knowledge units per domain. |
 | `confidence_distribution` | ConfidenceBucket[] | yes | Confidence distribution buckets. |
 | `trends` | DailyCount[] | yes | Daily proposal, approval, and rejection counts. |
@@ -242,7 +242,7 @@ Store-level statistics.
 
 **Title:** NodeDiscovery
 
-Discovery document published at `/.well-known/cq-node.json` by a cq node. See the [Node Discovery Protocol](https://github.com/mozilla-ai/cq/tree/docs/v0.3.1/docs/node-discovery-protocol.md) for the full specification.
+Discovery document published at `/.well-known/cq-node.json` by a cq node. See the [Node Discovery Protocol](https://github.com/mozilla-ai/cq/tree/docs/v0.4.0/docs/node-discovery-protocol.md) for the full specification.
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
@@ -250,6 +250,14 @@ Discovery document published at `/.well-known/cq-node.json` by a cq node. See th
 | `api_base_url` | string (URI) | yes | Complete URL the client uses for API requests, verbatim. |
 | `api_version` | string (`v\d+`) | yes | Protocol version spoken at api_base_url. |
 | `node_name` | string (<= 200 chars) | no | Human-readable display name for this node. |
+
+## Free-text ceilings
+
+The `maxLength` bounds on free-text fields (such as `insight.summary`, `insight.detail`, and `insight.action`) are hard ceilings declared once in the schema files and exposed as constants by the Go and Python packages. They are ceilings, not targets: authoring guidance sets much smaller soft targets, and the ceilings exist only to reject pathological input. Lengths count Unicode code points, not bytes. Implementations must:
+
+- Size length-bounded storage at or above the schema ceilings.
+- Enforce the schema's number exactly, never a private smaller one.
+- Never truncate over-limit input — reject the whole unit with a clear error.
 
 ## Development
 

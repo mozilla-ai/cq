@@ -6,7 +6,13 @@
 - [uv](https://docs.astral.sh/uv/)
 - [pnpm](https://pnpm.io/)
 - Docker and Docker Compose
-- Go 1.26.1+ (CLI, Go SDK)
+- Go 1.27.1+ (CLI, Go SDK)
+
+The Go version above is the language floor. Every Go module also sets a `toolchain` directive, which names a minimum rather than an exact version. An older installed Go switches up to it, a newer one is used unchanged, and `GOTOOLCHAIN=local` ignores it. CI installs the directive's exact version through `go-version-file`. To raise it, run `go get toolchain@go1.X.Y` in every directory that holds a `go.mod`.
+
+golangci-lint is not a prerequisite. `make lint` builds the version pinned in `build/golangci-lint/go.mod` with `go tool`, so local lint and CI use the same linter. To bump it, run `go get -tool github.com/golangci/golangci-lint/v2/cmd/golangci-lint@vX.Y.Z` and then `go mod tidy` inside `build/golangci-lint`.
+
+go-licenses is not a prerequisite either. `make check-licenses`, `make notice` and `make check-notice` build the version pinned in `build/go-licenses/go.mod` with `go tool`; to bump it, run `go get -tool github.com/google/go-licenses/v2@vX.Y.Z` and then `go mod tidy` inside `build/go-licenses`.
 
 ## Repository Structure
 
@@ -84,7 +90,7 @@ cq works out of the box in local-only mode with no configuration. Set environmen
 | Variable | Required | Default | Purpose |
 |----------|----------|---------|---------|
 | `CQ_LOCAL_DB_PATH` | No | `~/.local/share/cq/local.db` | Path to the local SQLite database (follows [XDG Base Directory spec](https://specifications.freedesktop.org/basedir/latest/); respects `$XDG_DATA_HOME`) |
-| `CQ_ADDR` | No | *(disabled)* | Remote API URL. Set to enable remote sync (e.g. `http://localhost:3000`) |
+| `CQ_ADDR` | No | *(disabled)* | Remote API URL, including the scheme. Set to enable remote sync (e.g. `http://localhost:3000`) |
 | `CQ_API_KEY` | When remote configured | — | API key for remote API write operations (`propose`, `confirm`, `flag`) |
 
 ### Self-hosted server

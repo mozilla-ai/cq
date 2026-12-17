@@ -1,7 +1,7 @@
 # cq-sdk
 
 {% hint style="info" icon="tag" %}
-Version: 0.20.1
+Version: 0.24.0
 {% endhint %}
 
 Python SDK for [cq](https://github.com/mozilla-ai/cq) — the shared agent knowledge commons.
@@ -55,7 +55,7 @@ The client reads configuration from environment variables:
 
 | Variable              | Description                                                       | Default                       |
 |-----------------------|-------------------------------------------------------------------|-------------------------------|
-| `CQ_ADDR`             | Remote cq API address                                             | None (local-only)             |
+| `CQ_ADDR`             | Remote cq API address, including the scheme                       | None (local-only)             |
 | `CQ_API_KEY`          | API key for the remote API                                        | None                          |
 | `CQ_LOCAL_DATABASE_URL` | Local store connection URL (e.g. `sqlite:///abs/path/local.db`) | None (falls back to `CQ_LOCAL_DB_PATH`) |
 | `CQ_LOCAL_DB_PATH`    | Local SQLite file path                                            | `$XDG_DATA_HOME/cq/local.db` |
@@ -114,7 +114,7 @@ PostgreSQL via `CQ_LOCAL_DATABASE_URL`:
 
 ```python
 import os
-os.environ["CQ_LOCAL_DATABASE_URL"] = "postgres://user:pass@localhost:5432/cq"
+os.environ["CQ_LOCAL_DATABASE_URL"] = "postgres://user:pass@localhost:5432/cq"  # pragma: allowlist secret
 
 client = Client()  # Resolves to PostgresStore automatically.
 ```

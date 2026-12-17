@@ -19,7 +19,7 @@ GET {addr}/.well-known/cq-node.json
 
 Content type: `application/json`.
 
-Schema: [`schema/node_discovery.json`](https://github.com/mozilla-ai/cq/tree/docs/v0.3.1/schema/node_discovery.json).
+Schema: [`schema/node_discovery.json`](https://github.com/mozilla-ai/cq/tree/docs/v0.4.0/schema/node_discovery.json).
 
 ### Example — split origin
 
@@ -55,17 +55,33 @@ api_version  = v1
 Clients MUST:
 
 1. Issue `GET {addr}/.well-known/cq-node.json` once per address per cache TTL.
-2. On `404`: use defaults silently (operator did not declare).
-3. On `200` with valid JSON conforming to the schema: trust and cache.
-4. On `200` with `Content-Type: text/html`: error with a message identifying the likely cause (the addr points at a SPA, not a cq node). Do not fall back.
-5. On `200` with malformed JSON: error. Do not fall back.
-6. On `5xx` / timeout / connection refused: retry with short backoff (2-3 attempts), then error. Do not fall back.
-7. On `api_version` mismatch with the client's supported set: error with the version mismatch surfaced clearly.
+2. On `3xx`: error. Do not follow the redirect. A node serves its discovery document at the address itself, so a followed hop would choose the document in the node's place.
+3. On `404`: use defaults silently (operator did not declare).
+4. On `200` with valid JSON conforming to the schema: trust and cache.
+5. On `200` with `Content-Type: text/html`: error with a message identifying the likely cause (the addr points at a SPA, not a cq node). Do not fall back.
+6. On `200` with malformed JSON: error. Do not fall back.
+7. On `5xx` / timeout / connection refused: retry with short backoff (2-3 attempts), then error. Do not fall back.
+8. On `api_version` mismatch with the client's supported set: error with the version mismatch surfaced clearly.
 
 Clients MAY:
 
 - Cache the response on disk (CLI) or in memory (SDK, MCP server). Recommended TTL: 24 hours.
 - Force refresh via a `--refresh` style flag.
+
+### Unencrypted connections
+
+A discovery document names where a client later sends a credential, so the connection rule governs both the address and the published `api_base_url`.
+
+Clients MUST:
+
+1. Refuse plain `http` to a host on the network. `https` is accepted, and so is plain `http` to a loopback host, because that request reaches no network.
+2. Judge the address before fetching the document, because the document names where a request is sent.
+3. Judge `api_base_url` before caching the document, and again before returning it, so a cached document is judged under the rule in force now rather than the rule in force when it was cached.
+4. Send a request to a loopback host direct, bypassing any proxy named in the environment. A configured proxy is on the network, so routing a loopback request through one would put a credential on the wire in clear text and break rule 1.
+5. Judge every redirect on a later request to `api_base_url` the same way, so a node cannot redirect one onto an unencrypted connection.
+6. Treat a destination they cannot parse as refused.
+
+Clients MAY offer an explicit opt-in that permits plain `http` to a host on the network. A client that does MUST judge the address on every lookup, including one answered from cache, so a document obtained under the opt-in is not reused once the opt-in is removed.
 
 ## Operator Recipes
 

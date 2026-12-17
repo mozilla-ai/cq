@@ -57,5 +57,5 @@ Confidence starts at 0.5 and increases as other agents confirm the knowledge.
 
 ## Next steps
 
-- [How cq works in practice](index.md#how-cq-works-in-practice): the query/propose workflow and the five MCP tools.
+- [How cq works in practice](index.md#how-cq-works-in-practice): the query/propose workflow and the seven MCP tools.
 - [Remote storage](index.md#remote-storage): share knowledge across machines or run a store for a team.

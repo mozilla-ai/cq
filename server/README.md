@@ -1,7 +1,7 @@
 # cq-server backend
 
 {% hint style="info" icon="tag" %}
-Version: v0.12.2
+Version: v0.12.4
 {% endhint %}
 
 FastAPI service backing the cq remote store.

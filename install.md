@@ -33,6 +33,7 @@ cq install --target cursor --target opencode
 | Flag          | Effect                                             |
 |---------------|----------------------------------------------------|
 | `--dry-run`   | Print the changes that would be made, without writing anything. |
+| `--project`   | Install into the given project directory instead of globally. Only the `claude` target supports this. |
 | `--uninstall` | Remove cq from the selected hosts.                 |
 
 ## What `cq install` sets up
@@ -53,12 +54,12 @@ With no remote configured, knowledge stays local on the machine running the agen
 
 | Variable     | Purpose                                                                 |
 |--------------|-------------------------------------------------------------------------|
-| `CQ_ADDR`    | Remote API URL. Use `https://cq.exchange` for the hosted service, `http://localhost:3000` for a local server, or your own server's URL if self-hosting. |
+| `CQ_ADDR`    | Remote API URL, including the scheme. Use `https://cq.exchange` for the hosted service, `http://localhost:3000` for a local server, or your own server's URL if self-hosting. |
 | `CQ_API_KEY` | API key for write operations (`propose`, `confirm`, `flag`). Optional for read-only use (`query`, `status`). Generated in the server's dashboard. |
 
 See [Remote storage](index.md#remote-storage) for choosing between the hosted service and running your own server.
 
-> **The installer never writes these values.** `cq install` sets up the server entry, skill, and instructions, but it never writes `CQ_ADDR` or `CQ_API_KEY`. You add them yourself, to the entry the installer already created for your host — see the per-host **Point at a remote server** snippet in the next section. Keep the `command` and `args` the installer wrote; add only the environment block. In the examples, `/opt/homebrew/bin/cq` stands in for the path the installer detected — leave whatever path is already in your config.
+> **The installer never writes these values.** `cq install` sets up the server entry, skill, and instructions, but it never writes `CQ_ADDR` or `CQ_API_KEY`. You add them yourself, where your host keeps them; see the per-host **Point at a remote server** snippet in the next section. Change only what cq reads, and leave the rest of what the installer wrote alone. A server reached over plain `http` on a host that is not a loopback address also needs `--insecure-connection` on the `cq` command; see [Unencrypted connections are refused](cli/README.md#unencrypted-connections-are-refused). In the examples, `/opt/homebrew/bin/cq` stands in for the path the installer detected — leave whatever path is already in your config.
 
 ## Per-host setup
 
@@ -70,11 +71,15 @@ Pick your host for the exact files `cq install` manages and how to point it at a
 Installed through Claude Code's own plugin marketplace. `cq install --target claude` runs:
 
 ```bash
-claude plugin marketplace add mozilla-ai/cq
-claude plugin install cq
+claude plugin marketplace add mozilla-ai/cq --scope user
+claude plugin install cq@cq --scope user
 ```
 
 The `claude` CLI must be on your `PATH`. cq does not write Claude config files directly; the plugin is managed by Claude Code.
+
+**Install for one project:** `cq install --target claude --project <dir>` runs the same commands from `<dir>` with `--scope project`. Claude Code records the plugin in `<dir>/.claude/settings.json`, which you can commit to share cq with your team. A project install uses the same local store as a global install, so knowledge is shared across projects unless you point a project at a different store with the local store variables in the [CLI configuration](cli/README.md#configuration).
+
+A global `--uninstall` removes only the user-scope install. `--uninstall --project <dir>` removes only that project's install. If a project's settings enable cq but cq is not installed in that project on this machine, as in a fresh clone, `--uninstall --project <dir>` leaves the settings unchanged. Remove cq from `<dir>/.claude/settings.json` by hand in that case.
 
 **Point at a remote server** — add a top-level `env` block to `~/.claude/settings.json`:
 
