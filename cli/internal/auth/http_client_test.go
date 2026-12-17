@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/mozilla-ai/cq/sdk/go/discovery"
+	"github.com/mozilla-ai/cq/sdk/go/node"
 )
 
 // staticResolver is a test double for apiResolver that returns a fixed
@@ -36,8 +37,13 @@ func (s staticResolver) Resolve(_ context.Context, addr string) (discovery.NodeI
 // staticResolver, bypassing real discovery so existing /api/v1/...
 // path assertions hold without touching disk or network.
 func newTestClient(serverURL string) Client {
+	addr, err := node.ParseAddr(serverURL)
+	if err != nil {
+		panic("test server URL is not a node address: " + err.Error())
+	}
+
 	return &httpClient{
-		addr:     serverURL,
+		addr:     addr,
 		http:     &http.Client{Timeout: httpDefaultTimeout},
 		resolver: staticResolver{},
 	}
@@ -63,7 +69,10 @@ func TestHTTPClientResolvesAPIBaseURLViaDiscovery(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 
-	client := NewClient(server.URL).(*httpClient)
+	addr, err := node.ParseAddr(server.URL)
+	require.NoError(t, err)
+
+	client := NewClient(addr, node.ConnectionPolicy{}).(*httpClient)
 	resolver, err := discovery.New(discovery.WithCacheDir(t.TempDir()))
 	require.NoError(t, err)
 	client.resolver = resolver

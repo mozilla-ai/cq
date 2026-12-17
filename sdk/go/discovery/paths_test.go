@@ -5,11 +5,13 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/mozilla-ai/cq/sdk/go/env"
 )
 
 func TestDefaultCacheDirUsesXDGCacheHomeWhenAbsolute(t *testing.T) {
 	xdg := t.TempDir()
-	t.Setenv("XDG_CACHE_HOME", xdg)
+	t.Setenv(env.XDGCacheHome, xdg)
 
 	got, err := DefaultCacheDir()
 	require.NoError(t, err)
@@ -17,7 +19,7 @@ func TestDefaultCacheDirUsesXDGCacheHomeWhenAbsolute(t *testing.T) {
 }
 
 func TestDefaultCacheDirRejectsRelativeXDGCacheHome(t *testing.T) {
-	t.Setenv("XDG_CACHE_HOME", "relative/path")
+	t.Setenv(env.XDGCacheHome, "relative/path")
 
 	_, err := DefaultCacheDir()
 	require.Error(t, err)
@@ -27,7 +29,7 @@ func TestDefaultCacheDirRejectsRelativeXDGCacheHome(t *testing.T) {
 func TestDefaultCacheDirTreatsWhitespaceOnlyXDGCacheHomeAsUnset(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	t.Setenv("XDG_CACHE_HOME", "   ")
+	t.Setenv(env.XDGCacheHome, "   ")
 
 	got, err := DefaultCacheDir()
 	require.NoError(t, err)
@@ -35,7 +37,7 @@ func TestDefaultCacheDirTreatsWhitespaceOnlyXDGCacheHomeAsUnset(t *testing.T) {
 }
 
 func TestDefaultCacheDirFallsBackToHomeWhenXDGUnset(t *testing.T) {
-	t.Setenv("XDG_CACHE_HOME", "")
+	t.Setenv(env.XDGCacheHome, "")
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 

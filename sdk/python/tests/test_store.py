@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from cq import env
 from cq.models import (
     Context,
     FlagReason,
@@ -1004,17 +1005,17 @@ class TestDefaultDbPath:
     """Tests for XDG Base Directory spec compliance."""
 
     def test_uses_xdg_data_home_when_set(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-        monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "custom-data"))
+        monkeypatch.setenv(env.XDG_DATA_HOME, str(tmp_path / "custom-data"))
         result = _default_db_path()
         assert result == tmp_path / "custom-data" / "cq" / "local.db"
 
     def test_falls_back_to_dot_local_share(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.delenv("XDG_DATA_HOME", raising=False)
+        monkeypatch.delenv(env.XDG_DATA_HOME, raising=False)
         result = _default_db_path()
         assert result == Path.home() / ".local" / "share" / "cq" / "local.db"
 
     def test_ignores_relative_xdg_data_home(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setenv("XDG_DATA_HOME", "./relative/path")
+        monkeypatch.setenv(env.XDG_DATA_HOME, "./relative/path")
         result = _default_db_path()
         assert result == Path.home() / ".local" / "share" / "cq" / "local.db"
 

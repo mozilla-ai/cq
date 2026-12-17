@@ -1,6 +1,7 @@
 package cq
 
 import (
+	"bytes"
 	"io"
 	"log/slog"
 	"os"
@@ -9,14 +10,16 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/mozilla-ai/cq/sdk/go/env"
 )
 
 // -- resolveConfig tests --
 
 func TestDefaultConfig(t *testing.T) {
-	t.Setenv("CQ_ADDR", "")
-	t.Setenv("CQ_API_KEY", "")
-	t.Setenv("CQ_LOCAL_DB_PATH", "")
+	t.Setenv(env.Addr, "")
+	t.Setenv(env.APIKey, "")
+	t.Setenv(env.LocalDBPath, "")
 
 	cfg, err := resolveConfig()
 	require.NoError(t, err)
@@ -27,9 +30,9 @@ func TestDefaultConfig(t *testing.T) {
 }
 
 func TestConfigReadsEnvVars(t *testing.T) {
-	t.Setenv("CQ_ADDR", "http://localhost:8742")
-	t.Setenv("CQ_API_KEY", "test-key")
-	t.Setenv("CQ_LOCAL_DB_PATH", "/tmp/test.db")
+	t.Setenv(env.Addr, "http://localhost:8742")
+	t.Setenv(env.APIKey, "test-key")
+	t.Setenv(env.LocalDBPath, "/tmp/test.db")
 
 	cfg, err := resolveConfig()
 	require.NoError(t, err)
@@ -39,9 +42,9 @@ func TestConfigReadsEnvVars(t *testing.T) {
 }
 
 func TestConfigExpandsTildeInEnvVar(t *testing.T) {
-	t.Setenv("CQ_LOCAL_DB_PATH", "~/cq/test.db")
-	t.Setenv("CQ_ADDR", "")
-	t.Setenv("CQ_API_KEY", "")
+	t.Setenv(env.LocalDBPath, "~/cq/test.db")
+	t.Setenv(env.Addr, "")
+	t.Setenv(env.APIKey, "")
 
 	cfg, err := resolveConfig()
 	require.NoError(t, err)
@@ -51,7 +54,7 @@ func TestConfigExpandsTildeInEnvVar(t *testing.T) {
 }
 
 func TestOptionOverridesEnv(t *testing.T) {
-	t.Setenv("CQ_ADDR", "http://from-env:8742")
+	t.Setenv(env.Addr, "http://from-env:8742")
 
 	cfg, err := resolveConfig(
 		WithAddr("http://from-option:9999"),
@@ -73,9 +76,9 @@ func TestWithTimeoutRejectsNonPositive(t *testing.T) {
 }
 
 func TestNilOptionIsSkipped(t *testing.T) {
-	t.Setenv("CQ_ADDR", "")
-	t.Setenv("CQ_API_KEY", "")
-	t.Setenv("CQ_LOCAL_DB_PATH", "")
+	t.Setenv(env.Addr, "")
+	t.Setenv(env.APIKey, "")
+	t.Setenv(env.LocalDBPath, "")
 
 	cfg, err := resolveConfig(nil, WithAddr("http://test:8742"), nil)
 	require.NoError(t, err)
@@ -120,6 +123,16 @@ func TestWithLoggerStoresOnConfig(t *testing.T) {
 	require.Same(t, logger, cfg.logger)
 }
 
+func TestWithLoggerReachesTheConnectionPolicy(t *testing.T) {
+	t.Parallel()
+	var records bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&records, nil))
+	cfg, err := resolveConfig(WithLogger(logger), WithInsecureConnection(true))
+	require.NoError(t, err)
+	require.NoError(t, cfg.connection.CheckURL("http://node.example.com"))
+	require.Contains(t, records.String(), "allowing an unencrypted connection")
+}
+
 // -- expandHome tests --
 
 func TestExpandHome(t *testing.T) {
@@ -155,7 +168,7 @@ func TestExpandHome(t *testing.T) {
 // -- defaultLocalDBPath tests --
 
 func TestDefaultLocalDBPathUsesXDG(t *testing.T) {
-	t.Setenv("XDG_DATA_HOME", "/custom/xdg")
+	t.Setenv(env.XDGDataHome, "/custom/xdg")
 	t.Setenv("HOME", t.TempDir())
 
 	path, err := defaultLocalDBPath()
@@ -164,7 +177,7 @@ func TestDefaultLocalDBPathUsesXDG(t *testing.T) {
 }
 
 func TestDefaultLocalDBPathIgnoresRelativeXDG(t *testing.T) {
-	t.Setenv("XDG_DATA_HOME", "relative/path")
+	t.Setenv(env.XDGDataHome, "relative/path")
 
 	path, err := defaultLocalDBPath()
 	require.NoError(t, err)
@@ -175,7 +188,7 @@ func TestDefaultLocalDBPathIgnoresRelativeXDG(t *testing.T) {
 }
 
 func TestDefaultLocalDBPathFallsBackToHome(t *testing.T) {
-	t.Setenv("XDG_DATA_HOME", "")
+	t.Setenv(env.XDGDataHome, "")
 
 	path, err := defaultLocalDBPath()
 	require.NoError(t, err)
@@ -185,7 +198,7 @@ func TestDefaultLocalDBPathFallsBackToHome(t *testing.T) {
 }
 
 func TestDefaultLocalDBPathNoLegacyNoXDG(t *testing.T) {
-	t.Setenv("XDG_DATA_HOME", "")
+	t.Setenv(env.XDGDataHome, "")
 	tmpHome := t.TempDir()
 	t.Setenv("HOME", tmpHome)
 
@@ -197,9 +210,9 @@ func TestDefaultLocalDBPathNoLegacyNoXDG(t *testing.T) {
 }
 
 func TestResolvedLocalDBPath(t *testing.T) {
-	t.Setenv("CQ_ADDR", "")
-	t.Setenv("CQ_API_KEY", "")
-	t.Setenv("CQ_LOCAL_DB_PATH", "/explicit/path.db")
+	t.Setenv(env.Addr, "")
+	t.Setenv(env.APIKey, "")
+	t.Setenv(env.LocalDBPath, "/explicit/path.db")
 
 	path, err := ResolvedLocalDBPath()
 	require.NoError(t, err)
@@ -207,9 +220,9 @@ func TestResolvedLocalDBPath(t *testing.T) {
 }
 
 func TestResolvedLocalDBPathWithOption(t *testing.T) {
-	t.Setenv("CQ_LOCAL_DB_PATH", "")
-	t.Setenv("CQ_ADDR", "")
-	t.Setenv("CQ_API_KEY", "")
+	t.Setenv(env.LocalDBPath, "")
+	t.Setenv(env.Addr, "")
+	t.Setenv(env.APIKey, "")
 
 	path, err := ResolvedLocalDBPath(WithLocalDBPath("/from/option.db"))
 	require.NoError(t, err)

@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	cq "github.com/mozilla-ai/cq/sdk/go"
+	"github.com/mozilla-ai/cq/sdk/go/env"
 )
 
 func TestQueryRepeatedDomainFlags(t *testing.T) {
@@ -168,7 +169,7 @@ func TestQueryHonorsConfiguredRemoteTimeout(t *testing.T) {
 	require.Less(t, remoteDelay, configuredTimeout,
 		"SDK default HTTP timeout grew too close to CQ_TIMEOUT; raise configuredTimeout")
 
-	t.Setenv(envVarTimeout, strconv.Itoa(int(configuredTimeout/time.Second)))
+	t.Setenv(env.Timeout, strconv.Itoa(int(configuredTimeout/time.Second)))
 	withFakeRemote(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/v1/knowledge" {
 			http.NotFound(w, r)

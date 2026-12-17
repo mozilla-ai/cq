@@ -1,7 +1,7 @@
 """On-disk cache of resolved node discovery results.
 
 Stores one JSON document per address, keyed by SHA-256 of the address
-so that arbitrary URL characters never appear on disk.
+under CACHE_KEY_VERSION, so that arbitrary URL characters never appear on disk.
 Entries expire by file modification time plus a configured time-to-live (TTL).
 Writes are atomic via temp-file plus rename so a crashed process never
 leaves a half-written entry visible to the next invocation.
@@ -20,11 +20,17 @@ import os
 import tempfile
 import time
 from pathlib import Path
+from typing import Final
 
 from pydantic import ValidationError
 
 from ._types import NodeInfo
 from ._validate import validate as _validate
+
+# CACHE_KEY_VERSION prefixes an entry's filename, so an entry written under earlier trust rules is never read.
+# NOTE: bump this whenever a change alters what a cached document may be trusted for.
+# The released scheme wrote no prefix, so the first explicit version is v2.
+CACHE_KEY_VERSION: Final[str] = "v2"
 
 
 class Cache:
@@ -117,8 +123,8 @@ class Cache:
             _remove_quiet(tmp_path)
 
     def _filename(self, addr: str) -> str:
-        """Return the on-disk filename for addr: lowercase SHA-256 hex plus .json."""
-        return hashlib.sha256(addr.encode()).hexdigest() + ".json"
+        """Return the on-disk filename for addr: the cache-key version, lowercase SHA-256 hex, and .json."""
+        return f"{CACHE_KEY_VERSION}-{hashlib.sha256(addr.encode()).hexdigest()}.json"
 
 
 def _remove_quiet(path: Path) -> None:

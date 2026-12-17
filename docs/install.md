@@ -54,12 +54,12 @@ With no remote configured, knowledge stays local on the machine running the agen
 
 | Variable     | Purpose                                                                 |
 |--------------|-------------------------------------------------------------------------|
-| `CQ_ADDR`    | Remote API URL. Use `https://cq.exchange` for the hosted service, `http://localhost:3000` for a local server, or your own server's URL if self-hosting. |
+| `CQ_ADDR`    | Remote API URL, including the scheme. Use `https://cq.exchange` for the hosted service, `http://localhost:3000` for a local server, or your own server's URL if self-hosting. |
 | `CQ_API_KEY` | API key for write operations (`propose`, `confirm`, `flag`). Optional for read-only use (`query`, `status`). Generated in the server's dashboard. |
 
 See [Remote storage](../README.md#remote-storage) for choosing between the hosted service and running your own server.
 
-> **The installer never writes these values.** `cq install` sets up the server entry, skill, and instructions, but it never writes `CQ_ADDR` or `CQ_API_KEY`. You add them yourself, to the entry the installer already created for your host — see the per-host **Point at a remote server** snippet in the next section. Keep the `command` and `args` the installer wrote; add only the environment block. In the examples, `/opt/homebrew/bin/cq` stands in for the path the installer detected — leave whatever path is already in your config.
+> **The installer never writes these values.** `cq install` sets up the server entry, skill, and instructions, but it never writes `CQ_ADDR` or `CQ_API_KEY`. You add them yourself, where your host keeps them; see the per-host **Point at a remote server** snippet in the next section. Change only what cq reads, and leave the rest of what the installer wrote alone. A server reached over plain `http` on a host that is not a loopback address also needs `--insecure-connection` on the `cq` command; see [Unencrypted connections are refused](../cli/README.md#unencrypted-connections-are-refused). In the examples, `/opt/homebrew/bin/cq` stands in for the path the installer detected — leave whatever path is already in your config.
 
 ## Per-host setup
 

@@ -5,7 +5,9 @@ __pycache__/
 
 .venv/
 venv/
-ENV/
+# Anchored to the root: unanchored, it also matches a source directory named
+# env on a case-insensitive filesystem.
+/ENV/
 
 *.egg-info/
 dist/

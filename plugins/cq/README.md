@@ -80,7 +80,7 @@ The plugin uses the same environment variables as the CLI:
 
 | Variable                | Description                        | Default                        |
 |-------------------------|------------------------------------|--------------------------------|
-| `CQ_ADDR`               | Remote cq API address              | None (local-only)              |
+| `CQ_ADDR`               | Remote cq API address, including the scheme | None (local-only)     |
 | `CQ_API_KEY`            | API key (data-plane, long-lived)   | None                           |
 | `CQ_LOCAL_DATABASE_URL` | Local store connection URL (e.g. `sqlite:///abs/path/local.db`) | None (falls back to `CQ_LOCAL_DB_PATH`) |
 | `CQ_LOCAL_DB_PATH`      | Local SQLite path                  | `~/.local/share/cq/local.db`   |

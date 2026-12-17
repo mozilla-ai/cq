@@ -272,6 +272,25 @@ When encountering an error, follow this sequence:
 
 Do not retry blindly. Always check the commons first.
 
+### Refused Connections
+
+A cq tool fails with `refusing to use an unencrypted connection` when a request would cross plain `http` to a host that is not a loopback address. cq refuses it because anything the request carries, including the API key, would cross the network in clear text. `https` is always accepted, and so is plain `http` to `localhost` or `127.0.0.1`, which needs no opt-in.
+
+The refused address is not always `CQ_ADDR`. cq asks the node where its API lives and judges that published address too, so an `https` `CQ_ADDR` is still refused when the node publishes a plain `http` API address. The error names the address that was refused.
+
+This is a configuration error, not a transient failure. Retrying produces the same refusal.
+
+Two fixes exist, and the first is the one to prefer:
+
+1. **Serve the remote over `https`.** Change `CQ_ADDR` to the `https` URL. When the error names an address the user did not configure, only the server operator can fix it, by publishing an `https` API address.
+2. **Opt in to plain `http`.** Add `--insecure-connection` wherever this host invokes `cq`: in the arguments of its `cq` MCP entry, or on the command line where the agent runs the CLI itself.
+
+Ask the user before taking the second one, and say that it sends the API key in clear text to every host on the path. Take it only on a network they tell you they trust.
+
+NOTE: A host that runs cq as an MCP server reads its configuration once, when the server starts. The change has no effect until the user restarts the agent, so say that in the same message rather than reporting the edit as the fix.
+
+Hosts keep this configuration in different places. See [Connect to a remote cq server](https://github.com/mozilla-ai/cq/blob/main/docs/install.md#connect-to-a-remote-cq-server) for the one this host uses, and change only what cq reads. Leave the rest as the installer wrote it.
+
 ### Session Reflection (`reflect`)
 
 Use `reflect` at the end of a session, especially after sessions that involved debugging, workarounds, or non-obvious solutions. It is typically triggered when the user runs `/cq:reflect`.

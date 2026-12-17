@@ -27,6 +27,7 @@ from urllib.parse import SplitResult, unquote, urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from . import env
 from .models import KnowledgeUnit, Tier
 from .scoring import calculate_relevance
 
@@ -61,7 +62,7 @@ _MAX_QUERY_LIMIT = 500
 
 def _default_db_path() -> Path:
     """Return the default database path per the XDG Base Directory spec."""
-    xdg = os.environ.get("XDG_DATA_HOME")
+    xdg = os.environ.get(env.XDG_DATA_HOME)
     if xdg and Path(xdg).is_absolute():
         return Path(xdg) / "cq" / "local.db"
     if xdg:

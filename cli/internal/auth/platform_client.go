@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/mozilla-ai/cq/sdk/go/discovery"
+	"github.com/mozilla-ai/cq/sdk/go/node"
 )
 
 // httpDefaultTimeout caps a single platform HTTP call. Individual
@@ -78,15 +79,25 @@ type Client interface {
 //
 // NOTE: cache directory discovery is best-effort; on failure the
 // resolver runs with in-process memoization only.
-func NewClient(addr string) Client {
-	var resolverOpts []discovery.Option
+func NewClient(addr node.Addr, policy node.ConnectionPolicy) Client {
+	resolverOpts := []discovery.Option{
+		discovery.WithConnectionPolicy(policy),
+		// The document names where the session token is sent, so a redirect while fetching it is judged by the same rule.
+		discovery.WithHTTPClient(&http.Client{
+			CheckRedirect: policy.CheckRedirect(),
+			Timeout:       httpDefaultTimeout,
+		}),
+	}
 	if cacheDir, err := discovery.DefaultCacheDir(); err == nil {
 		resolverOpts = append(resolverOpts, discovery.WithCacheDir(cacheDir))
 	}
 	resolver, _ := discovery.New(resolverOpts...)
 	return &httpClient{
-		addr:     addr,
-		http:     &http.Client{Timeout: httpDefaultTimeout},
+		addr: addr,
+		http: &http.Client{
+			CheckRedirect: policy.CheckRedirect(),
+			Timeout:       httpDefaultTimeout,
+		},
 		resolver: resolver,
 	}
 }

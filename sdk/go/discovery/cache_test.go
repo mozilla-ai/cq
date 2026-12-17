@@ -1,6 +1,8 @@
 package discovery
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -140,4 +142,21 @@ func TestCacheTreatsTrailingContentEntryAsMiss(t *testing.T) {
 
 	_, err := os.Stat(p)
 	require.True(t, os.IsNotExist(err))
+}
+
+// The released scheme named an entry by the hash of the address alone, under a client that judged no connection.
+// Such an entry says nothing about the connection its document crossed, so it is not read.
+func TestCacheIgnoresAnEntryFromTheReleasedScheme(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	c := newCache(dir, time.Hour)
+
+	const addr = "https://example.com"
+	legacy := filepath.Join(dir, fmt.Sprintf("%x.json", sha256.Sum256([]byte(addr))))
+	body := `{"version":1,"api_base_url":"https://api.example.com/api/v1","api_version":"v1"}`
+	require.NoError(t, os.WriteFile(legacy, []byte(body), 0o600))
+
+	_, ok := c.get(addr)
+	require.False(t, ok, "an entry that states no cache-key version is not read")
 }

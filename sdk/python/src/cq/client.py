@@ -6,13 +6,16 @@ Handles remote mode (HTTP calls to a cq API) and local mode
 
 import logging
 import os
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Literal
 from urllib.parse import quote
 
 import httpx
 from pydantic import ValidationError
 
+from . import env
 from ._util import _as_list
 from .discovery import Resolver, default_cache_dir
 from .models import (
@@ -26,6 +29,10 @@ from .models import (
     Tier,
     _validate_unit_id,
     create_knowledge_unit,
+)
+from .node import (
+    ConnectionPolicy,
+    connection_policy,
 )
 from .scoring import apply_confirmation, apply_flag
 from .store import QueryParams, SqliteStore, Store, StoreStats, create_store
@@ -134,6 +141,8 @@ class Client:
         timeout: float = _DEFAULT_TIMEOUT,
         logger: logging.Logger | None = None,
         store: Store | None = None,
+        *,
+        insecure_connection: bool = False,
         _resolver: Resolver | None = None,
     ) -> None:
         """Initialize the client.
@@ -155,31 +164,53 @@ class Client:
                 in order: the ``CQ_LOCAL_DATABASE_URL`` connection string, the
                 ``local_db_path`` argument/``CQ_LOCAL_DB_PATH`` env var, then
                 the XDG default.
+            insecure_connection: Whether a credential may cross plain HTTP to
+                a host on the network, which sends it in clear text. The
+                default refuses the connection.
             _resolver: Private test seam for injecting a pre-built Resolver.
                 Not part of the public API; the leading underscore signals that
                 callers outside the SDK's own tests should leave this unset.
         """
-        self._addr = addr or os.environ.get("CQ_ADDR")
-        self._store: Store = _select_store(store, local_db_path)
+        self._addr = addr or os.environ.get(env.ADDR)
         self._logger = logger if logger is not None else logging.getLogger("cq.client")
+        api_key = os.environ.get(env.API_KEY, "") if self._addr else ""
+        self._connection: ConnectionPolicy = connection_policy(
+            insecure_connection=insecure_connection,
+            logger=logger,
+        )
         self._http: httpx.Client | None = None
+        self._direct_http: httpx.Client | None = None
         self._resolver: Resolver | None = None
         if self._addr:
-            api_key = os.environ.get("CQ_API_KEY", "")
             headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+            # NOTE: Both of these carry the credential.
+            # Every request made with one must go through _remote_request, which applies the policy.
             self._http = httpx.Client(
                 timeout=timeout,
                 headers=headers,
+                follow_redirects=False,
+            )
+            # An explicit transport drops the proxies named in the environment and keeps its TLS settings.
+            # The loopback exemption needs both.
+            self._direct_http = httpx.Client(
+                timeout=timeout,
+                headers=headers,
+                follow_redirects=False,
+                transport=httpx.HTTPTransport(),
             )
             self._resolver = (
                 _resolver
                 if _resolver is not None
                 else Resolver(
                     cache_dir=default_cache_dir(),
-                    http_client=self._http,
                     logger=self._logger,
+                    connection=self._connection,
+                    timeout=timeout,
                 )
             )
+
+        # NOTE: The store is opened last. __init__ raising after it leaves an open database no caller can close.
+        self._store: Store = _select_store(store, local_db_path)
 
     def close(self) -> None:
         """Close the local store, the Resolver, and the HTTP client."""
@@ -188,6 +219,8 @@ class Client:
             self._resolver.close()
         if self._http is not None:
             self._http.close()
+        if self._direct_http is not None:
+            self._direct_http.close()
 
     def __enter__(self) -> "Client":
         return self
@@ -601,14 +634,48 @@ class Client:
     def _api_base_url(self) -> str:
         """Return the resolved API base URL for the configured node.
 
-        Any trailing slash in the resolved value is stripped so each call
-        site can append a leading-slash resource path (e.g. `/knowledge`)
-        without producing `//` in the request URL.
-        Memoization lives in the Resolver; this helper keeps each call site
-        a single statement so request URLs read uniformly across `_remote_*`.
+        Any trailing slash in the resolved value is stripped, so a caller appends a resource path
+        with a leading slash without producing ``//`` in the request URL.
+
+        Returns:
+            The resolved API base URL, with no trailing slash.
+
+        Raises:
+            InsecureConnectionError: If a credential is held and may not cross
+                the network the resolved URL states.
         """
         assert self._addr is not None and self._resolver is not None
         return self._resolver.resolve(self._addr).api_base_url.rstrip("/")
+
+    def _remote_request(
+        self,
+        method: Literal["GET", "POST"],
+        path: str,
+        *,
+        params: Mapping[str, str | int | list[str]] | tuple[tuple[str, str], ...] | None = None,
+        json: Mapping[str, object] | None = None,
+    ) -> httpx.Response:
+        """Issue one request to the resolved node.
+
+        This method owns applying the rule that decides whether the credential may cross the connection.
+
+        Args:
+            method: The HTTP method to use.
+            path: The resource path to append to the resolved API base URL, with a leading slash.
+            params: Query parameters to send, or ``None`` to send none.
+            json: The JSON body to send, or ``None`` to send none.
+
+        Returns:
+            The response, whose status the caller checks.
+
+        Raises:
+            InsecureConnectionError: If a credential may not cross the network the resolved URL states.
+        """
+        url = f"{self._api_base_url()}{path}"
+        client = self._http if self._connection.proxy_allowed(url) else self._direct_http
+        assert client is not None
+
+        return client.request(method, url, params=params, json=json)
 
     def _remote_stats(self) -> dict:
         """Fetch store statistics from the remote API.
@@ -621,8 +688,7 @@ class Client:
             ValueError: If the response body is not a JSON object (invalid
                 JSON, or a valid non-object such as an array or string).
         """
-        assert self._http is not None
-        resp = self._http.get(f"{self._api_base_url()}/knowledge/stats")
+        resp = self._remote_request("GET", "/knowledge/stats")
         resp.raise_for_status()
         body = resp.json()
         if not isinstance(body, dict):
@@ -642,7 +708,6 @@ class Client:
 
         Raises on failure so the caller can decide how to handle it.
         """
-        assert self._http is not None
         params: dict[str, str | int | list[str]] = {
             "domains": domains,
             "limit": limit,
@@ -653,7 +718,7 @@ class Client:
             params["frameworks"] = frameworks
         if pattern:
             params["pattern"] = pattern
-        resp = self._http.get(f"{self._api_base_url()}/knowledge", params=params)
+        resp = self._remote_request("GET", "/knowledge", params=params)
         resp.raise_for_status()
         body = resp.json()
         data = body.get("data") if isinstance(body, dict) else None
@@ -672,7 +737,6 @@ class Client:
             httpx.HTTPError: For transport-layer failures (connect, timeout,
                 read, network errors). Callers decide how to classify.
         """
-        assert self._http is not None
         body = {
             "domains": unit.domains,
             "insight": unit.insight.model_dump(mode="json"),
@@ -680,7 +744,7 @@ class Client:
             "created_by": unit.created_by,
         }
         try:
-            resp = self._http.post(f"{self._api_base_url()}/knowledge", json=body)
+            resp = self._remote_request("POST", "/knowledge", json=body)
             resp.raise_for_status()
         except httpx.HTTPStatusError as exc:
             raise RemoteError(
@@ -709,9 +773,8 @@ class Client:
             RemoteError: If the remote API explicitly rejects the request
                 or returns an unparseable response.
         """
-        assert self._http is not None
         try:
-            resp = self._http.post(f"{self._api_base_url()}/knowledge/{quote(unit_id, safe='')}/confirmations")
+            resp = self._remote_request("POST", f"/knowledge/{quote(unit_id, safe='')}/confirmations")
             resp.raise_for_status()
         except httpx.HTTPStatusError as exc:
             raise RemoteError(
@@ -740,10 +803,10 @@ class Client:
             RemoteError: If the remote API explicitly rejects the request
                 or returns an unparseable response.
         """
-        assert self._http is not None
         try:
-            resp = self._http.post(
-                f"{self._api_base_url()}/knowledge/{quote(unit_id, safe='')}/flags",
+            resp = self._remote_request(
+                "POST",
+                f"/knowledge/{quote(unit_id, safe='')}/flags",
                 json={"reason": reason.value},
             )
             resp.raise_for_status()
@@ -773,10 +836,10 @@ class Client:
             ValueError: If the response carries no data array.
             httpx.HTTPError: For transport-layer failures.
         """
-        assert self._http is not None
         try:
-            resp = self._http.get(
-                f"{self._api_base_url()}/knowledge/me",
+            resp = self._remote_request(
+                "GET",
+                "/knowledge/me",
                 params=tuple(params),
             )
             resp.raise_for_status()
@@ -813,10 +876,10 @@ class Client:
             RemoteError: If the remote API explicitly rejects the request,
                 returns an unparseable response, or answers without a unit.
         """
-        assert self._http is not None
         try:
-            resp = self._http.post(
-                f"{self._api_base_url()}/knowledge/me/{quote(unit_id, safe='')}/revoke",
+            resp = self._remote_request(
+                "POST",
+                f"/knowledge/me/{quote(unit_id, safe='')}/revoke",
             )
             resp.raise_for_status()
         except httpx.HTTPStatusError as exc:
@@ -839,7 +902,7 @@ class Client:
 
 def _db_path_from_env() -> Path | None:
     """Read local DB path from environment, or return None for default."""
-    env_path = os.environ.get("CQ_LOCAL_DB_PATH")
+    env_path = os.environ.get(env.LOCAL_DB_PATH)
     if env_path:
         return Path(env_path).expanduser().resolve()
     return None
@@ -855,7 +918,7 @@ def _select_store(store: Store | None, local_db_path: Path | None) -> Store:
     """
     if store is not None:
         return store
-    database_url = os.environ.get("CQ_LOCAL_DATABASE_URL")
+    database_url = os.environ.get(env.LOCAL_DATABASE_URL)
     if database_url:
         return create_store(database_url)
     return SqliteStore(db_path=local_db_path or _db_path_from_env())

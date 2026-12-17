@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/mozilla-ai/cq/sdk/go/env"
 )
 
 // DefaultCacheDir returns the XDG-compliant location for the node
@@ -17,7 +19,7 @@ import (
 // NOTE: the returned path is not created on disk; the Resolver creates
 // it lazily on first successful write.
 func DefaultCacheDir() (string, error) {
-	if v, ok := os.LookupEnv("XDG_CACHE_HOME"); ok {
+	if v, ok := os.LookupEnv(env.XDGCacheHome); ok {
 		v = strings.TrimSpace(v)
 		if v != "" {
 			if !filepath.IsAbs(v) {
