@@ -4,7 +4,7 @@ Copyright 2026 Mozilla AI
 This product includes the following third-party software.
 
 ================================================================================
-github.com/BurntSushi/toml v1.6.0
+github.com/BurntSushi/toml
 License: MIT
 ================================================================================
 
@@ -32,7 +32,7 @@ THE SOFTWARE.
 
 
 ================================================================================
-github.com/dustin/go-humanize v1.1.0
+github.com/dustin/go-humanize
 License: MIT
 ================================================================================
 
@@ -60,7 +60,7 @@ SOFTWARE.
 
 
 ================================================================================
-github.com/godbus/dbus/v5 v5.2.2
+github.com/godbus/dbus/v5
 License: BSD-2-Clause
 ================================================================================
 
@@ -92,7 +92,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
 ================================================================================
-github.com/google/jsonschema-go/jsonschema v0.4.2
+github.com/google/jsonschema-go/jsonschema
 License: MIT
 ================================================================================
 
@@ -120,7 +120,7 @@ SOFTWARE.
 
 
 ================================================================================
-github.com/google/uuid v1.6.0
+github.com/google/uuid
 License: BSD-3-Clause
 ================================================================================
 
@@ -154,7 +154,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
 ================================================================================
-github.com/mark3labs/mcp-go v0.55.0
+github.com/mark3labs/mcp-go
 License: MIT
 ================================================================================
 
@@ -182,7 +182,7 @@ SOFTWARE.
 
 
 ================================================================================
-github.com/mozilla-ai/cq/schema v0.4.1
+github.com/mozilla-ai/cq/schema
 License: Apache-2.0
 ================================================================================
 
@@ -379,7 +379,7 @@ License: Apache-2.0
 
 
 ================================================================================
-github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec
+github.com/remyoudompheng/bigfft
 License: BSD-3-Clause
 ================================================================================
 
@@ -413,7 +413,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
 ================================================================================
-github.com/santhosh-tekuri/jsonschema/v6 v6.0.2
+github.com/santhosh-tekuri/jsonschema/v6
 License: Apache-2.0
 ================================================================================
 
@@ -594,7 +594,7 @@ License: Apache-2.0
       of your accepting any such warranty or additional liability.
 
 ================================================================================
-github.com/spf13/cast v1.7.1
+github.com/spf13/cast
 License: MIT
 ================================================================================
 
@@ -621,7 +621,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-github.com/spf13/cobra v1.10.2
+github.com/spf13/cobra
 License: Apache-2.0
 ================================================================================
 
@@ -802,7 +802,7 @@ License: Apache-2.0
 
 
 ================================================================================
-github.com/spf13/pflag v1.0.10
+github.com/spf13/pflag
 License: BSD-3-Clause
 ================================================================================
 
@@ -837,7 +837,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
 ================================================================================
-github.com/yosida95/uritemplate/v3 v3.0.2
+github.com/yosida95/uritemplate/v3
 License: BSD-3-Clause
 ================================================================================
 
@@ -869,7 +869,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
 ================================================================================
-github.com/zalando/go-keyring v0.2.8
+github.com/zalando/go-keyring
 License: MIT
 ================================================================================
 
@@ -897,7 +897,7 @@ SOFTWARE.
 
 
 ================================================================================
-golang.org/x/sys/unix v0.49.0
+golang.org/x/sys/unix
 License: BSD-3-Clause
 ================================================================================
 
@@ -931,7 +931,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
 ================================================================================
-golang.org/x/text v0.14.0
+golang.org/x/text
 License: BSD-3-Clause
 ================================================================================
 
@@ -965,7 +965,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
 ================================================================================
-modernc.org/libc v1.80.1
+modernc.org/libc
 License: BSD-3-Clause
 ================================================================================
 
@@ -999,7 +999,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
 ================================================================================
-modernc.org/mathutil v1.7.1
+modernc.org/mathutil
 License: BSD-3-Clause
 ================================================================================
 
@@ -1033,7 +1033,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
 ================================================================================
-modernc.org/memory v1.12.1
+modernc.org/memory
 License: BSD-3-Clause
 ================================================================================
 
@@ -1067,7 +1067,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
 ================================================================================
-modernc.org/sqlite v1.64.0
+modernc.org/sqlite
 License: BSD-3-Clause
 ================================================================================
 
