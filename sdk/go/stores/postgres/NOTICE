@@ -4,7 +4,7 @@ Copyright 2026 Mozilla AI
 This product includes the following third-party software.
 
 ================================================================================
-github.com/dustin/go-humanize v1.1.0
+github.com/dustin/go-humanize
 License: MIT
 ================================================================================
 
@@ -32,7 +32,7 @@ SOFTWARE.
 
 
 ================================================================================
-github.com/google/uuid v1.6.0
+github.com/google/uuid
 License: BSD-3-Clause
 ================================================================================
 
@@ -66,7 +66,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
 ================================================================================
-github.com/jackc/pgpassfile v1.0.0
+github.com/jackc/pgpassfile
 License: MIT
 ================================================================================
 
@@ -95,7 +95,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 
 ================================================================================
-github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761
+github.com/jackc/pgservicefile
 License: MIT
 ================================================================================
 
@@ -124,7 +124,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 
 ================================================================================
-github.com/jackc/pgx/v5 v5.13.0
+github.com/jackc/pgx/v5
 License: MIT
 ================================================================================
 
@@ -153,7 +153,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 
 ================================================================================
-github.com/jackc/puddle/v2 v2.2.3
+github.com/jackc/puddle/v2
 License: MIT
 ================================================================================
 
@@ -182,7 +182,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 
 ================================================================================
-github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec
+github.com/remyoudompheng/bigfft
 License: BSD-3-Clause
 ================================================================================
 
@@ -216,7 +216,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
 ================================================================================
-golang.org/x/sync/semaphore v0.24.0
+golang.org/x/sync/semaphore
 License: BSD-3-Clause
 ================================================================================
 
@@ -250,7 +250,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
 ================================================================================
-golang.org/x/sys/unix v0.49.0
+golang.org/x/sys/unix
 License: BSD-3-Clause
 ================================================================================
 
@@ -284,7 +284,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
 ================================================================================
-golang.org/x/text v0.41.0
+golang.org/x/text
 License: BSD-3-Clause
 ================================================================================
 
@@ -318,7 +318,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
 ================================================================================
-modernc.org/libc v1.80.1
+modernc.org/libc
 License: BSD-3-Clause
 ================================================================================
 
@@ -352,7 +352,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
 ================================================================================
-modernc.org/mathutil v1.7.1
+modernc.org/mathutil
 License: BSD-3-Clause
 ================================================================================
 
@@ -386,7 +386,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
 ================================================================================
-modernc.org/memory v1.12.1
+modernc.org/memory
 License: BSD-3-Clause
 ================================================================================
 
@@ -420,7 +420,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
 ================================================================================
-modernc.org/sqlite v1.64.0
+modernc.org/sqlite
 License: BSD-3-Clause
 ================================================================================
 
