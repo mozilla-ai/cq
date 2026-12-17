@@ -19,8 +19,8 @@ github.com/mattn/go-isatty v0.0.24 h1:tGZZoVgT/KiqK1c8ocVLeDS8BSWMRd47J3Lbz7vsRe
 github.com/mattn/go-isatty v0.0.24/go.mod h1:nMCL3Zebbrt45jsMDgnfIwz6ydEQApk5oEI3HqDio6A=
 github.com/mozilla-ai/cq/schema v0.4.1 h1:x3dUZ0fZmAJXZPF21AgMMFwLokOykLgxONoV/wY2jo4=
 github.com/mozilla-ai/cq/schema v0.4.1/go.mod h1:TYdELQc+MIApjJPuYrhnvnKLWLXqKJroCBNmS7hT9/8=
-github.com/mozilla-ai/cq/sdk/go v0.18.1 h1:6/sBmGPdEFVANnJkK+usrddTXGF2OlB9VJnlNHTbqaM=
-github.com/mozilla-ai/cq/sdk/go v0.18.1/go.mod h1:7fAgYzSpQe/aamaXiZ9NXXeolUEy5RoRmzYHZbQWE+M=
+github.com/mozilla-ai/cq/sdk/go v0.19.0 h1:A/3FGOp6oI1c3bg1TfEeOng+xXfRSdX8FxvPDhaBDFs=
+github.com/mozilla-ai/cq/sdk/go v0.19.0/go.mod h1:Vt4q8G1VYXjF7UtszdKBYyrMVE+1gHmqgoay7d4A+tE=
 github.com/ncruces/go-strftime v1.1.0 h1:vtPmPWMkb539RGV9WpWT9EwJGvrOCKvMNI4obWL47Hk=
 github.com/ncruces/go-strftime v1.1.0/go.mod h1:yVaq7iwCN09vHRrKBrrflXT0M9tTMG2KmZ9Fj7xeG/g=
 github.com/pmezard/go-difflib v1.0.0/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=
