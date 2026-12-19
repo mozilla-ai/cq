@@ -45,6 +45,15 @@ skill_prompt = prompts.skill()
 reflect_prompt = prompts.reflect()
 ```
 
+### Flag a duplicate
+
+Given two query results, `duplicate` and `original`, flag the copy using its own tier.
+Pass the original's ID (`ku_` followed by 32 lowercase hexadecimal digits) as `duplicate_of`.
+
+```python
+cq.flag(duplicate.id, FlagReason.DUPLICATE, tier=duplicate.tier, duplicate_of=original.id)
+```
+
 ## Configuration
 
 The client reads configuration from environment variables:

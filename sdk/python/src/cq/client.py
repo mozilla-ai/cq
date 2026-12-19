@@ -21,6 +21,7 @@ from .discovery import Resolver, default_cache_dir
 from .models import (
     Context,
     Facets,
+    Flag,
     FlagReason,
     Insight,
     KnowledgeUnit,
@@ -390,8 +391,17 @@ class Client:
             return result
         raise KeyError(f"Remote unreachable; cannot confirm unit: {unit_id}")
 
-    def flag(self, unit_id: str, reason: FlagReason, *, tier: Tier = Tier.LOCAL) -> KnowledgeUnit:
+    def flag(
+        self,
+        unit_id: str,
+        reason: FlagReason,
+        *,
+        tier: Tier = Tier.LOCAL,
+        duplicate_of: str | None = None,
+    ) -> KnowledgeUnit:
         """Flag a knowledge unit, reducing its confidence.
+
+        For ``FlagReason.DUPLICATE``, pass the original unit's ID as ``duplicate_of``.
 
         Uses tier to determine where to route the flag:
         - LOCAL: operates on the local store only. A local unit has never
@@ -404,18 +414,20 @@ class Client:
             RemoteError: If the remote API explicitly rejects the request,
                 including HTTP 404/410.
             RuntimeError: If a non-local tier is specified without a remote API.
+            ValueError: If the original unit ID is malformed or missing for a duplicate.
         """
+        flag = Flag(reason=reason, duplicate_of=duplicate_of)
         if tier == Tier.LOCAL:
             unit = self._store.get(unit_id)
             if unit is None:
                 raise KeyError(f"Knowledge unit not found: {unit_id}")
-            flagged = apply_flag(unit, reason)
+            flagged = apply_flag(unit, flag.reason, duplicate_of=flag.duplicate_of)
             self._store.update(flagged)
             return flagged
 
         if self._http is None:
             raise RuntimeError("Cannot flag non-local unit without remote API configured")
-        result = self._remote_flag(unit_id, reason)
+        result = self._remote_flag(unit_id, flag)
         if result is not None:
             return result
         raise KeyError(f"Remote unreachable; cannot flag unit: {unit_id}")
@@ -793,7 +805,7 @@ class Client:
                 detail=f"Invalid response body: {exc}",
             ) from exc
 
-    def _remote_flag(self, unit_id: str, reason: FlagReason) -> KnowledgeUnit | None:
+    def _remote_flag(self, unit_id: str, flag: Flag) -> KnowledgeUnit | None:
         """Flag a unit on the remote API.
 
         Returns:
@@ -807,7 +819,7 @@ class Client:
             resp = self._remote_request(
                 "POST",
                 f"/knowledge/{quote(unit_id, safe='')}/flags",
-                json={"reason": reason.value},
+                json=flag.model_dump(mode="json", include={"reason", "duplicate_of"}, exclude_none=True),
             )
             resp.raise_for_status()
         except httpx.HTTPStatusError as exc:
