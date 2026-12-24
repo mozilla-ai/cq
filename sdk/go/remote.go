@@ -95,7 +95,7 @@ func (r *remoteClient) confirm(ctx context.Context, unitID string) (KnowledgeUni
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode >= 500 {
-		return KnowledgeUnit{}, errUnreachable
+		return KnowledgeUnit{}, fmt.Errorf("%w: HTTP %d", errUnreachable, resp.StatusCode)
 	}
 
 	if resp.StatusCode >= 400 {
@@ -180,7 +180,7 @@ func (r *remoteClient) flag(
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode >= 500 {
-		return KnowledgeUnit{}, errUnreachable
+		return KnowledgeUnit{}, fmt.Errorf("%w: HTTP %d", errUnreachable, resp.StatusCode)
 	}
 
 	if resp.StatusCode >= 400 {
@@ -251,7 +251,7 @@ func (r *remoteClient) list(ctx context.Context, params ListParams) (ListResult,
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode >= 500 {
-		return ListResult{}, errUnreachable
+		return ListResult{}, fmt.Errorf("%w: HTTP %d", errUnreachable, resp.StatusCode)
 	}
 
 	if resp.StatusCode >= 400 {
@@ -321,7 +321,7 @@ func (r *remoteClient) propose(ctx context.Context, ku KnowledgeUnit) (Knowledge
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode >= 500 {
-		return KnowledgeUnit{}, errUnreachable
+		return KnowledgeUnit{}, fmt.Errorf("%w: HTTP %d", errUnreachable, resp.StatusCode)
 	}
 
 	if resp.StatusCode >= 400 {
@@ -427,7 +427,7 @@ func (r *remoteClient) revoke(ctx context.Context, unitID string) (KnowledgeUnit
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode >= 500 {
-		return KnowledgeUnit{}, errUnreachable
+		return KnowledgeUnit{}, fmt.Errorf("%w: HTTP %d", errUnreachable, resp.StatusCode)
 	}
 
 	if resp.StatusCode >= 400 {
@@ -459,7 +459,7 @@ func (r *remoteClient) stats(ctx context.Context) (remoteStatsResponse, error) {
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode >= 500 {
-		return remoteStatsResponse{}, errUnreachable
+		return remoteStatsResponse{}, fmt.Errorf("%w: HTTP %d", errUnreachable, resp.StatusCode)
 	}
 
 	if resp.StatusCode >= 400 {

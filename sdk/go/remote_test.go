@@ -758,3 +758,54 @@ func TestRemoteListReturnsFacets(t *testing.T) {
 	require.Equal(t, map[string]int{"go": 2}, result.Facets.Languages)
 	require.Equal(t, map[string]int{"fastapi": 1}, result.Facets.Frameworks)
 }
+
+func TestRemoteServerErrorReportsStatus(t *testing.T) {
+	t.Parallel()
+
+	const unitID = "ku_00000000000000000000000000000001"
+
+	tests := []struct {
+		name string
+		call func(ctx context.Context, rc *remoteClient) error
+	}{
+		{name: "confirm", call: func(ctx context.Context, rc *remoteClient) error {
+			_, err := rc.confirm(ctx, unitID)
+			return err
+		}},
+		{name: "flag", call: func(ctx context.Context, rc *remoteClient) error {
+			_, err := rc.flag(ctx, unitID, Stale, flagConfig{})
+			return err
+		}},
+		{name: "list", call: func(ctx context.Context, rc *remoteClient) error {
+			_, err := rc.list(ctx, ListParams{})
+			return err
+		}},
+		{name: "propose", call: func(ctx context.Context, rc *remoteClient) error {
+			_, err := rc.propose(ctx, KnowledgeUnit{ID: unitID})
+			return err
+		}},
+		{name: "revoke", call: func(ctx context.Context, rc *remoteClient) error {
+			_, err := rc.revoke(ctx, unitID)
+			return err
+		}},
+		{name: "stats", call: func(ctx context.Context, rc *remoteClient) error {
+			_, err := rc.stats(ctx)
+			return err
+		}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusBadGateway)
+			}))
+			defer srv.Close()
+
+			rc := newRemoteClient(remoteConfig{addr: srv.URL, resolver: staticResolver{}, timeout: 5 * time.Second})
+			err := tc.call(context.Background(), rc)
+			require.ErrorIs(t, err, errUnreachable)
+			require.ErrorContains(t, err, "HTTP 502")
+		})
+	}
+}
