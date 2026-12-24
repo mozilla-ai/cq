@@ -49,6 +49,9 @@ type Resolver struct {
 	logger     *slog.Logger
 	connection node.ConnectionPolicy
 
+	// ownsTransport reports whether New built the probe's transport, rather than the caller supplying it.
+	ownsTransport bool
+
 	mu       sync.Mutex
 	memCache map[string]NodeInfo
 	inflight map[string]*resolveCall
@@ -93,7 +96,8 @@ func New(opts ...Option) (*Resolver, error) {
 
 	// Go's default transport proxies by environment, which would send a loopback request to the network.
 	// A transport the caller chose is left alone, because they own it.
-	if probe.Transport == nil {
+	ownsTransport := probe.Transport == nil
+	if ownsTransport {
 		base, ok := http.DefaultTransport.(*http.Transport)
 		if !ok {
 			// Another package replaced the default, so the probe takes untuned settings rather than panicking.
@@ -113,13 +117,23 @@ func New(opts ...Option) (*Resolver, error) {
 	}
 
 	return &Resolver{
-		fileCache:  fc,
-		httpc:      &probe,
-		logger:     o.logger,
-		memCache:   map[string]NodeInfo{},
-		inflight:   map[string]*resolveCall{},
-		connection: o.connection,
+		fileCache:     fc,
+		httpc:         &probe,
+		logger:        o.logger,
+		memCache:      map[string]NodeInfo{},
+		inflight:      map[string]*resolveCall{},
+		connection:    o.connection,
+		ownsTransport: ownsTransport,
 	}, nil
+}
+
+// CloseIdleConnections closes the probe's idle connections when the Resolver created the transport that holds them.
+// A transport supplied through WithHTTPClient belongs to the caller, so its connections are left open.
+// The Resolver stays usable.
+func (r *Resolver) CloseIdleConnections() {
+	if r.ownsTransport {
+		r.httpc.CloseIdleConnections()
+	}
 }
 
 // Resolve returns the NodeInfo for addr, refusing any connection the policy does not permit.
