@@ -58,8 +58,7 @@ class DrainResult:
     pushed: int = 0
 
     # Non-fatal issues encountered during the drain. Each entry
-    # describes a unit that could not be pushed, either because the
-    # remote was unreachable or because it rejected the request.
+    # identifies a unit kept locally and explains why it was not pushed.
     warnings: list[str] = field(default_factory=list)
 
 
@@ -619,7 +618,10 @@ class Client:
         return stats
 
     def drain(self) -> DrainResult:
-        """Push all local-only units to the remote API.
+        """Push local-only units to the remote API.
+
+        Keep units linked by a local duplicate reference and report them in
+        warnings. A proposal cannot transfer flags or preserve local IDs.
 
         Returns:
             A DrainResult with the number of units pushed and any warnings.
@@ -631,10 +633,21 @@ class Client:
             raise RuntimeError("No remote API configured")
 
         units = self._store.all()
+        # Find both ends before the first push. The original may precede the copy.
+        linked_ids: set[str] = set()
+        for unit in units:
+            if unit.tier == Tier.LOCAL:
+                for flag in unit.flags:
+                    if flag.duplicate_of:
+                        linked_ids.update((unit.id, flag.duplicate_of))
+
         pushed = 0
         warnings: list[str] = []
         for unit in units:
             if unit.tier == Tier.LOCAL:
+                if unit.id in linked_ids:
+                    warnings.append(f"Kept unit {unit.id} locally: a proposal cannot preserve its duplicate link")
+                    continue
                 try:
                     self._remote_propose(unit)
                     self._store.delete(unit.id)

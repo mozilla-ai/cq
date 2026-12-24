@@ -1026,6 +1026,32 @@ class TestRemoteIntegration:
         assert c._store.all() == []
         c.close()
 
+    @pytest.mark.parametrize("local_original", [True, False])
+    def test_drain_preserves_duplicate_links(self, tmp_path: Path, httpx_mock, local_original: bool):
+        path = tmp_path / "test.db"
+        with Client(local_db_path=path) as c:
+            original_id = "ku_" + "a" * 32
+            if local_original:
+                original_id = c.propose(summary="Original", detail="D", action="A", domains=["api"]).id
+            copy = c.propose(summary="Copy", detail="D", action="A", domains=["api"])
+            c.flag(copy.id, FlagReason.DUPLICATE, duplicate_of=original_id)
+            c.propose(summary="Unrelated", detail="D", action="A", domains=["api"])
+
+        for _ in range(3):
+            httpx_mock.add_response(json={})
+        with Client(addr="https://test-remote", local_db_path=path) as c:
+            result = c.drain()
+            assert result.pushed == 1
+            assert any(copy.id in warning for warning in result.warnings)
+            if local_original:
+                assert any(original_id in warning for warning in result.warnings)
+            assert c.drain().pushed == 0
+            assert len(httpx_mock.requests) == 1
+            assert json.loads(httpx_mock.requests[0].content)["insight"]["summary"] == "Unrelated"
+            units = {unit.id: unit for unit in c._store.all()}
+            assert units[copy.id].flags[0].duplicate_of == original_id
+            assert (original_id in units) is local_original
+
     def test_drain_keeps_local_unit_on_push_failure(self, tmp_path: Path, httpx_mock):
         """If drain fails to push a unit, it remains in local store."""
         c = Client(local_db_path=tmp_path / "test.db")

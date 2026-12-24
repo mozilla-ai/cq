@@ -54,6 +54,11 @@ Pass the original's ID (`ku_` followed by 32 lowercase hexadecimal digits) as `d
 cq.flag(duplicate.id, FlagReason.DUPLICATE, tier=duplicate.tier, duplicate_of=original.id)
 ```
 
+A remote proposal gets a new ID and carries no flag history. To preserve the link,
+Python's `drain()` keeps the flagged copy and any local original in the store, lists
+their IDs in `DrainResult.warnings` and continues with unrelated units. If you plan to
+share both units, flag the remote copy using the IDs returned by the remote.
+
 ## Configuration
 
 The client reads configuration from environment variables:
