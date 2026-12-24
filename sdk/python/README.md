@@ -49,15 +49,20 @@ reflect_prompt = prompts.reflect()
 
 Given two query results, `duplicate` and `original`, flag the copy using its own tier.
 Pass the original's ID (`ku_` followed by 32 lowercase hexadecimal digits) as `duplicate_of`.
+For a private or public copy, first confirm that both IDs belong to the same server
+and that you can share the original's ID with readers of the copy. The SDK checks
+the format only. If the original is local, wait until you can verify its ID in remote results.
 
 ```python
 cq.flag(duplicate.id, FlagReason.DUPLICATE, tier=duplicate.tier, duplicate_of=original.id)
 ```
 
-A remote proposal gets a new ID and carries no flag history. To preserve the link,
-Python's `drain()` keeps the flagged copy and any local original in the store, lists
-their IDs in `DrainResult.warnings` and continues with unrelated units. If you plan to
-share both units, flag the remote copy using the IDs returned by the remote.
+Python's `drain()` sees only links recorded on local copies in its initial snapshot.
+It keeps each such copy and any local original, lists their IDs in `DrainResult.warnings`
+and transfers unrelated units. Remote proposals omit flag history.
+
+If several clients or processes share a store, run one drain at a time and pause
+local writes until it finishes. Cleanup can delete a flag added after the snapshot.
 
 ## Configuration
 

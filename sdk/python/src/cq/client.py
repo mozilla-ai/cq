@@ -402,6 +402,8 @@ class Client:
         """Flag a knowledge unit, reducing its confidence.
 
         For ``FlagReason.DUPLICATE``, pass the original unit's ID as ``duplicate_of``.
+        For a remote copy, use the original's ID on the same server. This client
+        checks the ID format only. A local ID can change when the unit is uploaded.
 
         Uses tier to determine where to route the flag:
         - LOCAL: operates on the local store only. A local unit has never
@@ -620,8 +622,12 @@ class Client:
     def drain(self) -> DrainResult:
         """Push local-only units to the remote API.
 
-        Keep units linked by a local duplicate reference and report them in
-        warnings. A proposal cannot transfer flags or preserve local IDs.
+        Keep both ends of duplicate links recorded on local copies in the
+        initial snapshot and report retained units in warnings. A proposal
+        cannot transfer flags or preserve local IDs.
+
+        Serialize drains and local writes across clients sharing a store.
+        Cleanup can delete a flag added after the snapshot.
 
         Returns:
             A DrainResult with the number of units pushed and any warnings.
