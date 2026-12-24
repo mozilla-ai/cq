@@ -270,11 +270,6 @@ class TestFlagModel:
         flag = Flag(reason=FlagReason.STALE)
         assert flag.timestamp is not None
 
-    @pytest.mark.parametrize("reference", ["bad", "ku_" + "A" * 32, "ku_" + "a" * 32 + "\n"])
-    def test_rejects_malformed_duplicate_reference(self, reference: str) -> None:
-        with pytest.raises(ValidationError, match="duplicate_of"):
-            Flag(reason=FlagReason.DUPLICATE, duplicate_of=reference)
-
     def test_flag_reason_values(self) -> None:
         assert FlagReason.STALE == "stale"
         assert FlagReason.INCORRECT == "incorrect"

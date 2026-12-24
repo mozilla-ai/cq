@@ -19,6 +19,7 @@ from . import env
 from ._util import _as_list
 from .discovery import Resolver, default_cache_dir
 from .models import (
+    _KU_ID_PATTERN,
     Context,
     Facets,
     Flag,
@@ -417,6 +418,9 @@ class Client:
             ValueError: If the original unit ID is malformed or missing for a duplicate.
         """
         flag = Flag(reason=reason, duplicate_of=duplicate_of)
+        # Validate new writes here so older flags remain readable in stored units.
+        if flag.duplicate_of is not None and not _KU_ID_PATTERN.fullmatch(flag.duplicate_of):
+            raise ValueError(f"duplicate_of must match {_KU_ID_PATTERN.pattern}")
         if tier == Tier.LOCAL:
             unit = self._store.get(unit_id)
             if unit is None:

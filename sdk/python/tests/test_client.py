@@ -12,7 +12,7 @@ import pytest
 
 from cq import env
 from cq.client import Client, FallbackError, RemoteError
-from cq.models import FlagReason, Insight, ReviewStatus, Tier, create_knowledge_unit
+from cq.models import Flag, FlagReason, Insight, ReviewStatus, Tier, create_knowledge_unit
 from cq.store import (
     SqliteStore,
     StoreStats,
@@ -105,6 +105,18 @@ class TestLocalOnlyMode:
         assert flagged.flags[0].reason == FlagReason.DUPLICATE
         assert flagged.flags[0].duplicate_of == original_id
         assert client.query(["testing"]).units[0].flags == flagged.flags
+
+    def test_legacy_duplicate_reference_remains_readable(self, tmp_path: Path):
+        # Older SDKs could persist nonempty references that are not knowledge unit IDs.
+        path = tmp_path / "legacy.db"
+        with Client(local_db_path=path) as c:
+            unit = c.propose(summary="Old copy", detail="D", action="A", domains=["api"])
+            flag = Flag(reason=FlagReason.DUPLICATE, duplicate_of="legacy-id")
+            c._store.update(unit.model_copy(update={"flags": [flag]}))
+
+        with Client(local_db_path=path) as c:
+            assert c.query(["api"]).units[0].flags == [flag]
+            assert c.status().total_count == 1
 
     def test_local_evidence_makes_no_remote_call(self, tmp_path: Path):
         """A local-only unit is unknown to the remote, so no call is attempted.
@@ -1082,6 +1094,7 @@ class TestRemoteIntegration:
             (FlagReason.DUPLICATE, {}),
             (FlagReason.DUPLICATE, {"duplicate_of": ""}),
             (FlagReason.DUPLICATE, {"duplicate_of": "ku_short"}),
+            (FlagReason.DUPLICATE, {"duplicate_of": "ku_" + "a" * 32 + "\n"}),
             (FlagReason.STALE, {"duplicate_of": "ku_" + "A" * 32}),
         ],
     )

@@ -107,7 +107,7 @@ class Flag(BaseModel):
     reason: FlagReason
     timestamp: datetime = Field(default_factory=lambda: datetime.now(UTC))
     detail: _FlagDetail | None = None
-    duplicate_of: str | None = Field(default=None, pattern=_KU_ID_PATTERN.pattern)
+    duplicate_of: str | None = None
 
     @model_validator(mode="after")
     def _validate_duplicate_requires_reference(self) -> "Flag":
