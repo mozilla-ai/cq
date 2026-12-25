@@ -1,5 +1,6 @@
 """Tests for Client."""
 
+import json
 import logging
 from collections.abc import Iterator
 from pathlib import Path
@@ -11,7 +12,7 @@ import pytest
 
 from cq import env
 from cq.client import Client, FallbackError, RemoteError
-from cq.models import FlagReason, Insight, ReviewStatus, Tier, create_knowledge_unit
+from cq.models import Flag, FlagReason, Insight, ReviewStatus, Tier, create_knowledge_unit
 from cq.store import (
     SqliteStore,
     StoreStats,
@@ -91,6 +92,31 @@ class TestLocalOnlyMode:
         assert flagged.evidence.confidence == pytest.approx(0.35)
         assert len(flagged.flags) == 1
         assert flagged.flags[0].reason == FlagReason.STALE
+
+    def test_flag_duplicate_persists_reference(self, client: Client):
+        ku = client.propose(summary="Test insight", detail="Detail.", action="Action.", domains=["testing"])
+        # The original need not be in the local store.
+        original_id = "ku_00000000000000000000000000000001"
+
+        flagged = client.flag(ku.id, FlagReason.DUPLICATE, duplicate_of=original_id)
+
+        assert flagged.evidence.confidence == pytest.approx(0.35)
+        assert len(flagged.flags) == 1
+        assert flagged.flags[0].reason == FlagReason.DUPLICATE
+        assert flagged.flags[0].duplicate_of == original_id
+        assert client.query(["testing"]).units[0].flags == flagged.flags
+
+    def test_legacy_duplicate_reference_remains_readable(self, tmp_path: Path):
+        # Older SDKs could persist nonempty references that are not knowledge unit IDs.
+        path = tmp_path / "legacy.db"
+        with Client(local_db_path=path) as c:
+            unit = c.propose(summary="Old copy", detail="D", action="A", domains=["api"])
+            flag = Flag(reason=FlagReason.DUPLICATE, duplicate_of="legacy-id")
+            c._store.update(unit.model_copy(update={"flags": [flag]}))
+
+        with Client(local_db_path=path) as c:
+            assert c.query(["api"]).units[0].flags == [flag]
+            assert c.status().total_count == 1
 
     def test_local_evidence_makes_no_remote_call(self, tmp_path: Path):
         """A local-only unit is unknown to the remote, so no call is attempted.
@@ -1000,6 +1026,32 @@ class TestRemoteIntegration:
         assert c._store.all() == []
         c.close()
 
+    @pytest.mark.parametrize("local_original", [True, False])
+    def test_drain_preserves_duplicate_links(self, tmp_path: Path, httpx_mock, local_original: bool):
+        path = tmp_path / "test.db"
+        with Client(local_db_path=path) as c:
+            original_id = "ku_" + "a" * 32
+            if local_original:
+                original_id = c.propose(summary="Original", detail="D", action="A", domains=["api"]).id
+            copy = c.propose(summary="Copy", detail="D", action="A", domains=["api"])
+            c.flag(copy.id, FlagReason.DUPLICATE, duplicate_of=original_id)
+            c.propose(summary="Unrelated", detail="D", action="A", domains=["api"])
+
+        for _ in range(3):
+            httpx_mock.add_response(json={})
+        with Client(addr="https://test-remote", local_db_path=path) as c:
+            result = c.drain()
+            assert result.pushed == 1
+            assert any(copy.id in warning for warning in result.warnings)
+            if local_original:
+                assert any(original_id in warning for warning in result.warnings)
+            assert c.drain().pushed == 0
+            assert len(httpx_mock.requests) == 1
+            assert json.loads(httpx_mock.requests[0].content)["insight"]["summary"] == "Unrelated"
+            units = {unit.id: unit for unit in c._store.all()}
+            assert units[copy.id].flags[0].duplicate_of == original_id
+            assert (original_id in units) is local_original
+
     def test_drain_keeps_local_unit_on_push_failure(self, tmp_path: Path, httpx_mock):
         """If drain fails to push a unit, it remains in local store."""
         c = Client(local_db_path=tmp_path / "test.db")
@@ -1061,15 +1113,47 @@ class TestRemoteIntegration:
         assert result.tier == Tier.PRIVATE
         c.close()
 
-    def test_flag_routes_to_remote_for_non_local_tier(self, tmp_path: Path, httpx_mock):
-        """flag() routes to remote API when tier is non-local."""
+    @pytest.mark.parametrize("tier", [Tier.LOCAL, Tier.PRIVATE, Tier.PUBLIC])
+    @pytest.mark.parametrize(
+        ("reason", "kwargs"),
+        [
+            (FlagReason.DUPLICATE, {}),
+            (FlagReason.DUPLICATE, {"duplicate_of": ""}),
+            (FlagReason.DUPLICATE, {"duplicate_of": "ku_short"}),
+            (FlagReason.DUPLICATE, {"duplicate_of": "ku_" + "a" * 32 + "\n"}),
+            (FlagReason.STALE, {"duplicate_of": "ku_" + "A" * 32}),
+        ],
+    )
+    def test_flag_validates_duplicate_reference_before_io(self, tier, reason, kwargs):
+        store = InMemoryStore()
+        with (
+            Client(addr="https://test-remote", store=store) as c,
+            patch.object(store, "get", side_effect=AssertionError("unexpected local lookup")),
+            patch.object(store, "update", side_effect=AssertionError("unexpected local update")),
+            patch.object(httpx.Client, "send", side_effect=AssertionError("unexpected HTTP request")),
+            pytest.raises(ValueError, match="duplicate_of"),
+        ):
+            c.flag("ku_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa01", reason, tier=tier, **kwargs)
+
+    @pytest.mark.parametrize(
+        ("tier", "reason", "kwargs"),
+        [
+            (Tier.PRIVATE, FlagReason.STALE, {}),
+            (Tier.PRIVATE, FlagReason.DUPLICATE, {"duplicate_of": "ku_00000000000000000000000000000001"}),
+            (Tier.PUBLIC, FlagReason.DUPLICATE, {"duplicate_of": "ku_00000000000000000000000000000001"}),
+            (Tier.PUBLIC, FlagReason.STALE, {"duplicate_of": "ku_00000000000000000000000000000001"}),
+        ],
+    )
+    def test_flag_routes_to_remote_for_non_local_tier(self, tmp_path: Path, httpx_mock, tier, reason, kwargs):
+        """Send only the reason and any supplied reference."""
+        expected = {"reason": reason.value, **kwargs}
         flagged_unit = {
             "id": "ku_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa01",
             "domains": ["api"],
             "insight": {"summary": "S", "detail": "D", "action": "A"},
             "evidence": {"confidence": 0.35},
-            "flags": [{"reason": "stale"}],
-            "tier": "private",
+            "flags": [expected],
+            "tier": tier.value,
         }
         httpx_mock.add_response(
             url="https://test-remote/api/v1/knowledge/ku_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa01/flags",
@@ -1077,12 +1161,16 @@ class TestRemoteIntegration:
             status_code=201,
         )
 
-        c = Client(addr="https://test-remote", local_db_path=tmp_path / "test.db")
-        result = c.flag("ku_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa01", FlagReason.STALE, tier=Tier.PRIVATE)
+        with Client(addr="https://test-remote", local_db_path=tmp_path / "test.db") as c:
+            result = c.flag("ku_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa01", reason, tier=tier, **kwargs)
+        assert len(httpx_mock.requests) == 1
+        assert httpx_mock.requests[0].method == "POST"
+        assert json.loads(httpx_mock.requests[0].content) == expected
         assert result.id == "ku_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa01"
         assert result.evidence.confidence == pytest.approx(0.35)
         assert len(result.flags) == 1
-        c.close()
+        assert result.flags[0].reason == reason
+        assert result.flags[0].duplicate_of == kwargs.get("duplicate_of")
 
     def test_confirm_raises_remote_error_for_rejected_non_local(self, tmp_path: Path, httpx_mock):
         """confirm() raises RemoteError when remote rejects a non-local unit."""
@@ -1698,6 +1786,9 @@ def httpx_mock():
     exceptions: list[Exception] = []
 
     class _Mock:
+        def __init__(self):
+            self.requests: list[httpx.Request] = []
+
         def add_response(self, url=None, json=None, status_code=200):
             responses.append({"url": url, "json": json, "status_code": status_code})
 
@@ -1712,6 +1803,7 @@ def httpx_mock():
         # describe the API call under test, not the probe.
         if request.url.path.endswith("/.well-known/cq-node.json"):
             return httpx.Response(status_code=404, request=request)
+        mock.requests.append(request)
         if exceptions:
             raise exceptions.pop(0)
         for idx, resp_config in enumerate(responses):

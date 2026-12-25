@@ -19,8 +19,10 @@ from . import env
 from ._util import _as_list
 from .discovery import Resolver, default_cache_dir
 from .models import (
+    _KU_ID_PATTERN,
     Context,
     Facets,
+    Flag,
     FlagReason,
     Insight,
     KnowledgeUnit,
@@ -56,8 +58,7 @@ class DrainResult:
     pushed: int = 0
 
     # Non-fatal issues encountered during the drain. Each entry
-    # describes a unit that could not be pushed, either because the
-    # remote was unreachable or because it rejected the request.
+    # identifies a unit kept locally and explains why it was not pushed.
     warnings: list[str] = field(default_factory=list)
 
 
@@ -390,8 +391,19 @@ class Client:
             return result
         raise KeyError(f"Remote unreachable; cannot confirm unit: {unit_id}")
 
-    def flag(self, unit_id: str, reason: FlagReason, *, tier: Tier = Tier.LOCAL) -> KnowledgeUnit:
+    def flag(
+        self,
+        unit_id: str,
+        reason: FlagReason,
+        *,
+        tier: Tier = Tier.LOCAL,
+        duplicate_of: str | None = None,
+    ) -> KnowledgeUnit:
         """Flag a knowledge unit, reducing its confidence.
+
+        For ``FlagReason.DUPLICATE``, pass the original unit's ID as ``duplicate_of``.
+        For a remote copy, use the original's ID on the same server. This client
+        checks the ID format only. A local ID can change when the unit is uploaded.
 
         Uses tier to determine where to route the flag:
         - LOCAL: operates on the local store only. A local unit has never
@@ -404,18 +416,23 @@ class Client:
             RemoteError: If the remote API explicitly rejects the request,
                 including HTTP 404/410.
             RuntimeError: If a non-local tier is specified without a remote API.
+            ValueError: If the original unit ID is malformed or missing for a duplicate.
         """
+        flag = Flag(reason=reason, duplicate_of=duplicate_of)
+        # Validate new writes here so older flags remain readable in stored units.
+        if flag.duplicate_of is not None and not _KU_ID_PATTERN.fullmatch(flag.duplicate_of):
+            raise ValueError(f"duplicate_of must match {_KU_ID_PATTERN.pattern}")
         if tier == Tier.LOCAL:
             unit = self._store.get(unit_id)
             if unit is None:
                 raise KeyError(f"Knowledge unit not found: {unit_id}")
-            flagged = apply_flag(unit, reason)
+            flagged = apply_flag(unit, flag.reason, duplicate_of=flag.duplicate_of)
             self._store.update(flagged)
             return flagged
 
         if self._http is None:
             raise RuntimeError("Cannot flag non-local unit without remote API configured")
-        result = self._remote_flag(unit_id, reason)
+        result = self._remote_flag(unit_id, flag)
         if result is not None:
             return result
         raise KeyError(f"Remote unreachable; cannot flag unit: {unit_id}")
@@ -603,7 +620,14 @@ class Client:
         return stats
 
     def drain(self) -> DrainResult:
-        """Push all local-only units to the remote API.
+        """Push local-only units to the remote API.
+
+        Keep both ends of duplicate links recorded on local copies in the
+        initial snapshot and report retained units in warnings. A proposal
+        cannot transfer flags or preserve local IDs.
+
+        Serialize drains and local writes across clients sharing a store.
+        Cleanup can delete a flag added after the snapshot.
 
         Returns:
             A DrainResult with the number of units pushed and any warnings.
@@ -615,10 +639,21 @@ class Client:
             raise RuntimeError("No remote API configured")
 
         units = self._store.all()
+        # Find both ends before the first push. The original may precede the copy.
+        linked_ids: set[str] = set()
+        for unit in units:
+            if unit.tier == Tier.LOCAL:
+                for flag in unit.flags:
+                    if flag.duplicate_of:
+                        linked_ids.update((unit.id, flag.duplicate_of))
+
         pushed = 0
         warnings: list[str] = []
         for unit in units:
             if unit.tier == Tier.LOCAL:
+                if unit.id in linked_ids:
+                    warnings.append(f"Kept unit {unit.id} locally: a proposal cannot preserve its duplicate link")
+                    continue
                 try:
                     self._remote_propose(unit)
                     self._store.delete(unit.id)
@@ -793,7 +828,7 @@ class Client:
                 detail=f"Invalid response body: {exc}",
             ) from exc
 
-    def _remote_flag(self, unit_id: str, reason: FlagReason) -> KnowledgeUnit | None:
+    def _remote_flag(self, unit_id: str, flag: Flag) -> KnowledgeUnit | None:
         """Flag a unit on the remote API.
 
         Returns:
@@ -807,7 +842,7 @@ class Client:
             resp = self._remote_request(
                 "POST",
                 f"/knowledge/{quote(unit_id, safe='')}/flags",
-                json={"reason": reason.value},
+                json=flag.model_dump(mode="json", include={"reason", "duplicate_of"}, exclude_none=True),
             )
             resp.raise_for_status()
         except httpx.HTTPStatusError as exc:

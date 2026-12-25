@@ -45,6 +45,47 @@ skill_prompt = prompts.skill()
 reflect_prompt = prompts.reflect()
 ```
 
+### Flag a duplicate
+
+Pass the original's ID (`ku_` followed by 32 lowercase hexadecimal digits) as
+`duplicate_of`. For two local units, flag the copy locally.
+
+```python
+cq.flag(local_copy.id, FlagReason.DUPLICATE, duplicate_of=local_original.id)
+```
+
+For a private or public copy, verify both units on the same server. Check each
+unit's tier (`PRIVATE` or `PUBLIC`). A `query()` result can mix local and remote
+units even when `result.source == "remote"`. Only share the original's ID if
+readers of the copy may see it. The SDK checks the ID format only.
+
+If the original exists only locally, skip the remote flag. If you have permission
+to propose it, wait for approval after proposing. To check your own proposal on
+the target server, start with `page = cq.list_own()`. Look for the matching
+approved entry in `page.units` and use its server-assigned `id`, which can differ
+from its local ID. While `page.next_cursor` is nonempty, request the next page
+with `page = cq.list_own(cursor=page.next_cursor)`. This avoids the `query()`
+limit, which local matches can fill.
+
+```python
+cq.flag(
+    remote_copy.id,
+    FlagReason.DUPLICATE,
+    tier=remote_copy.tier,
+    duplicate_of=remote_original.id,
+)
+```
+
+Python's `drain()` retains each local copy with a nonempty duplicate reference
+and any local original in its initial snapshot. It lists their IDs in
+`DrainResult.warnings` and transfers unrelated units. Even a malformed legacy
+reference keeps the copy local. Adding another flag leaves the earlier one in place.
+
+Use a client with this retention behavior for every drain on a shared store.
+Older clients can upload and delete linked units without preserving their flags.
+Run one drain at a time and pause local writes until it finishes. Cleanup can
+delete a flag added after the snapshot.
+
 ## Configuration
 
 The client reads configuration from environment variables:
