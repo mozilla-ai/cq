@@ -47,22 +47,39 @@ reflect_prompt = prompts.reflect()
 
 ### Flag a duplicate
 
-Given two query results, `duplicate` and `original`, flag the copy using its own tier.
-Pass the original's ID (`ku_` followed by 32 lowercase hexadecimal digits) as `duplicate_of`.
-For a private or public copy, first confirm that both IDs belong to the same server
-and that you can share the original's ID with readers of the copy. The SDK checks
-the format only. If the original is local, wait until you can verify its ID in remote results.
+Pass the original's ID (`ku_` followed by 32 lowercase hexadecimal digits) as
+`duplicate_of`. For two local units, flag the copy locally.
 
 ```python
-cq.flag(duplicate.id, FlagReason.DUPLICATE, tier=duplicate.tier, duplicate_of=original.id)
+cq.flag(local_copy.id, FlagReason.DUPLICATE, duplicate_of=local_original.id)
 ```
 
-Python's `drain()` sees only links recorded on local copies in its initial snapshot.
-It keeps each such copy and any local original, lists their IDs in `DrainResult.warnings`
-and transfers unrelated units. Remote proposals omit flag history.
+For a private or public copy, verify both units in results from the same server.
+`query()` can mix local and remote units even when `result.source == "remote"`.
+Check that both units have a `PRIVATE` or `PUBLIC` tier.
+Only share the original's ID if readers of the copy may see it. If the original
+exists only locally, skip the remote flag. If you are allowed to upload the
+original, propose it first and find it in the server's results. Use its
+server-assigned ID, which can differ from its local ID. The SDK checks format only.
 
-If several clients or processes share a store, run one drain at a time and pause
-local writes until it finishes. Cleanup can delete a flag added after the snapshot.
+```python
+cq.flag(
+    remote_copy.id,
+    FlagReason.DUPLICATE,
+    tier=remote_copy.tier,
+    duplicate_of=remote_original.id,
+)
+```
+
+Python's `drain()` retains each local copy with a nonempty duplicate reference
+and any local original in its initial snapshot. It lists their IDs in
+`DrainResult.warnings` and transfers unrelated units. Even a malformed legacy
+reference keeps the copy local. Adding another flag leaves the earlier one in place.
+
+Use a client with this retention behavior for every drain on a shared store.
+Older clients can upload and delete linked units without preserving their flags.
+Run one drain at a time and pause local writes until it finishes. Cleanup can
+delete a flag added after the snapshot.
 
 ## Configuration
 
