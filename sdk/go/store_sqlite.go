@@ -259,7 +259,17 @@ func (s *sqliteStore) Query(ctx context.Context, params QueryParams) (StoreQuery
 		return StoreQueryResult{}, nil
 	}
 
-	candidates := make(map[string]KnowledgeUnit)
+	// Keep candidates in retrieval order: ranking is stable, so the order
+	// decides which equally scored units survive the limit.
+	seen := make(map[string]struct{})
+	var candidates []KnowledgeUnit
+	addCandidate := func(ku KnowledgeUnit) {
+		if _, ok := seen[ku.ID]; ok {
+			return
+		}
+		seen[ku.ID] = struct{}{}
+		candidates = append(candidates, ku)
+	}
 
 	// Collect candidates from domain table.
 	domains := norm.domains
@@ -289,7 +299,7 @@ func (s *sqliteStore) Query(ctx context.Context, params QueryParams) (StoreQuery
 		if err != nil {
 			return StoreQueryResult{}, fmt.Errorf("unmarshalling domain result: %w", err)
 		}
-		candidates[ku.ID] = ku
+		addCandidate(ku)
 	}
 	if err := rows.Err(); err != nil {
 		return StoreQueryResult{}, fmt.Errorf("iterating domain rows: %w", err)
@@ -327,7 +337,7 @@ func (s *sqliteStore) Query(ctx context.Context, params QueryParams) (StoreQuery
 					continue
 				}
 
-				candidates[ku.ID] = ku
+				addCandidate(ku)
 			}
 
 			if err := ftsRows.Err(); err != nil {
@@ -336,12 +346,7 @@ func (s *sqliteStore) Query(ctx context.Context, params QueryParams) (StoreQuery
 		}
 	}
 
-	units := make([]KnowledgeUnit, 0, len(candidates))
-	for _, ku := range candidates {
-		units = append(units, ku)
-	}
-
-	return StoreQueryResult{KUs: RankCandidates(units, params), Warnings: warnings}, nil
+	return StoreQueryResult{KUs: RankCandidates(candidates, params), Warnings: warnings}, nil
 }
 
 // Stats returns aggregated store statistics.
