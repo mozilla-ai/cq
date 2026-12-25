@@ -59,8 +59,9 @@ For a private or public copy, verify both units in results from the same server.
 Check that both units have a `PRIVATE` or `PUBLIC` tier.
 Only share the original's ID if readers of the copy may see it. If the original
 exists only locally, skip the remote flag. If you are allowed to upload the
-original, propose it first and find it in the server's results. Use its
-server-assigned ID, which can differ from its local ID. The SDK checks format only.
+original, propose it and wait for approval before looking for it in the server's
+`query()` results. Use its server-assigned ID, which can differ from its local ID.
+The SDK checks format only.
 
 ```python
 cq.flag(
