@@ -80,6 +80,7 @@ func WithConnectionPolicy(policy node.ConnectionPolicy) Option {
 }
 
 // WithHTTPClient overrides the HTTP client used for the discovery probe.
+// When c sets a Transport, the caller owns it and closes its idle connections.
 // See defaultOptions for the value used when this option is omitted.
 func WithHTTPClient(c *http.Client) Option {
 	return func(o *options) error {

@@ -42,6 +42,10 @@ type Client struct {
 	remote  *remoteClient
 	timeout time.Duration
 	logger  *slog.Logger
+
+	// probe is the HTTP client the discovery resolver uses, or nil in local-only mode.
+	// The resolver treats it as supplied by its caller, so this client is the one that closes it.
+	probe *http.Client
 }
 
 // NewClient creates a new cq client.
@@ -59,18 +63,14 @@ func NewClient(opts ...ClientOption) (*Client, error) {
 		logger = slog.New(slog.DiscardHandler)
 	}
 
-	s, err := selectStore(cfg)
-	if err != nil {
-		return nil, fmt.Errorf("opening local store: %w", err)
-	}
-
-	c := &Client{store: s, timeout: cfg.timeout, logger: logger}
+	c := &Client{timeout: cfg.timeout, logger: logger}
 	if cfg.addr != "" {
+		c.probe = newPolicyClient(cfg.connection, cfg.timeout)
 		resolverOpts := []discovery.Option{
 			discovery.WithLogger(logger),
 			// The document names where a credential is sent, so a redirect while fetching it is judged by the same rule.
 			discovery.WithConnectionPolicy(cfg.connection),
-			discovery.WithHTTPClient(newPolicyClient(cfg.connection, cfg.timeout)),
+			discovery.WithHTTPClient(c.probe),
 		}
 		if cacheDir, dirErr := discovery.DefaultCacheDir(); dirErr == nil {
 			resolverOpts = append(resolverOpts, discovery.WithCacheDir(cacheDir))
@@ -88,11 +88,24 @@ func NewClient(opts ...ClientOption) (*Client, error) {
 		})
 	}
 
+	// NOTE: The store is opened last. An error after it would leave an open database no caller can close.
+	c.store, err = selectStore(cfg)
+	if err != nil {
+		return nil, fmt.Errorf("opening local store: %w", err)
+	}
+
 	return c, nil
 }
 
-// Close releases all resources held by the client.
+// Close releases all resources held by the client, including the idle connections to the remote.
 func (c *Client) Close() error {
+	if c.remote != nil {
+		c.remote.httpClient.CloseIdleConnections()
+	}
+	if c.probe != nil {
+		c.probe.CloseIdleConnections()
+	}
+
 	return c.store.Close()
 }
 
