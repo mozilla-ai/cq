@@ -485,6 +485,37 @@ func TestQuery(t *testing.T) {
 		require.Len(t, results.KUs, 3)
 	})
 
+	// "api" is a stored domain; "summary" only matches the full-text index.
+	for _, domain := range []string{"api", "summary"} {
+		t.Run("repeated query returns the same tied units for "+domain, func(t *testing.T) {
+			t.Parallel()
+			s := newTestStore(t)
+
+			// Every unit scores the same, and there are more of them than the limit admits.
+			for range 10 {
+				require.NoError(t, s.Insert(context.Background(), newFakeKU(t, []string{"api"})))
+			}
+
+			queryIDs := func() []string {
+				results, err := s.Query(context.Background(), QueryParams{Domains: []string{domain}, Limit: 5})
+				require.NoError(t, err)
+				require.Len(t, results.KUs, 5)
+
+				ids := make([]string, 0, len(results.KUs))
+				for _, ku := range results.KUs {
+					ids = append(ids, ku.ID)
+				}
+
+				return ids
+			}
+
+			want := queryIDs()
+			for range 20 {
+				require.Equal(t, want, queryIDs())
+			}
+		})
+	}
+
 	t.Run("ranks by domain overlap", func(t *testing.T) {
 		t.Parallel()
 		s := newTestStore(t)
