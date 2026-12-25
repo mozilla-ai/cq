@@ -63,12 +63,7 @@ func NewClient(opts ...ClientOption) (*Client, error) {
 		logger = slog.New(slog.DiscardHandler)
 	}
 
-	s, err := selectStore(cfg)
-	if err != nil {
-		return nil, fmt.Errorf("opening local store: %w", err)
-	}
-
-	c := &Client{store: s, timeout: cfg.timeout, logger: logger}
+	c := &Client{timeout: cfg.timeout, logger: logger}
 	if cfg.addr != "" {
 		c.probe = newPolicyClient(cfg.connection, cfg.timeout)
 		resolverOpts := []discovery.Option{
@@ -91,6 +86,12 @@ func NewClient(opts ...ClientOption) (*Client, error) {
 			resolver:   resolver,
 			timeout:    cfg.timeout,
 		})
+	}
+
+	// NOTE: The store is opened last. An error after it would leave an open database no caller can close.
+	c.store, err = selectStore(cfg)
+	if err != nil {
+		return nil, fmt.Errorf("opening local store: %w", err)
 	}
 
 	return c, nil

@@ -70,3 +70,17 @@ func TestCloseClosesConnectionsToTheRemote(t *testing.T) {
 	require.NoError(t, c.Close())
 	require.Eventually(t, func() bool { return open.count() == 0 }, 5*time.Second, 10*time.Millisecond)
 }
+
+// A failed construction returns no client to close, so it must not have opened the store.
+func TestNewClientOpensNoStoreWhenDiscoverySetupFails(t *testing.T) {
+	testClearEnv(t)
+	t.Setenv(env.XDGCacheHome, "")
+	// A relative home gives a relative cache directory, which the resolver refuses.
+	t.Setenv("HOME", "relative")
+	t.Setenv("USERPROFILE", "relative")
+
+	dbPath := filepath.Join(t.TempDir(), "test.db")
+	_, err := NewClient(WithAddr("https://node.example.com"), WithLocalDBPath(dbPath))
+	require.ErrorContains(t, err, "init discovery resolver")
+	require.NoFileExists(t, dbPath)
+}
