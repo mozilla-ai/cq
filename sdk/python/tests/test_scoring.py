@@ -82,6 +82,16 @@ class TestApplyFlag:
         assert unit.flags[0].reason == FlagReason.STALE
         assert unit.flags[1].reason == FlagReason.INCORRECT
 
+    def test_records_detail(self):
+        unit = _make_unit()
+        flagged = apply_flag(unit, FlagReason.STALE, detail="Fixed in 2.0.")
+        assert flagged.flags[0].detail == "Fixed in 2.0."
+
+    def test_detail_defaults_to_none(self):
+        unit = _make_unit()
+        flagged = apply_flag(unit, FlagReason.STALE)
+        assert flagged.flags[0].detail is None
+
     def test_flag_has_timestamp(self):
         unit = _make_unit()
         flagged = apply_flag(unit, FlagReason.DUPLICATE, duplicate_of="ku_00000000000000000000000000000001")

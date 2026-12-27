@@ -53,11 +53,12 @@ def apply_flag(
     unit: KnowledgeUnit,
     reason: FlagReason,
     *,
+    detail: str | None = None,
     duplicate_of: str | None = None,
 ) -> KnowledgeUnit:
-    """Reduce confidence and record the flag reason."""
+    """Reduce confidence and record the flag."""
     new_confidence = max(unit.evidence.confidence - FLAG_PENALTY, _CONFIDENCE_FLOOR)
-    new_flag = Flag(reason=reason, duplicate_of=duplicate_of)
+    new_flag = Flag(reason=reason, detail=detail, duplicate_of=duplicate_of)
     return unit.model_copy(
         update={
             "evidence": unit.evidence.model_copy(update={"confidence": new_confidence}),
