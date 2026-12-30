@@ -743,6 +743,8 @@ class Client:
             "context": unit.context.model_dump(mode="json"),
             "created_by": unit.created_by,
         }
+        if unit.extensions:
+            body["extensions"] = unit.extensions
         try:
             resp = self._remote_request("POST", "/knowledge", json=body)
             resp.raise_for_status()
