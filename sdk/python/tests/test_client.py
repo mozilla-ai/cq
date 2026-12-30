@@ -1,5 +1,6 @@
 """Tests for Client."""
 
+import json
 import logging
 from collections.abc import Iterator
 from pathlib import Path
@@ -999,6 +1000,92 @@ class TestRemoteIntegration:
         assert result.warnings == []
         assert c._store.all() == []
         c.close()
+
+    def test_remote_propose_includes_extensions(self, tmp_path: Path, static_resolver):
+        """_remote_propose includes non-empty extensions in the POST /knowledge body."""
+        captured: list[httpx.Request] = []
+        extensions = {"impl:severity": "high", "impl:tags": ["a", "b"]}
+
+        def capturing_send(self, request, **kwargs):
+            captured.append(request)
+            return httpx.Response(status_code=200, json={}, request=request)
+
+        unit = create_knowledge_unit(
+            domains=["api"],
+            insight=Insight(summary="With extensions", detail="D", action="A"),
+            extensions=extensions,
+        )
+        with patch.object(httpx.Client, "send", capturing_send):
+            c = Client(
+                addr="https://test-remote",
+                local_db_path=tmp_path / "test.db",
+                _resolver=static_resolver,
+            )
+            c._remote_propose(unit)
+            c.close()
+
+        assert len(captured) == 1
+        body = json.loads(captured[0].content)
+        assert body["extensions"] == extensions
+
+    @pytest.mark.parametrize("extensions", [None, {}])
+    def test_remote_propose_omits_empty_extensions(self, tmp_path: Path, static_resolver, extensions):
+        """_remote_propose omits extensions when None or empty."""
+        captured: list[httpx.Request] = []
+
+        def capturing_send(self, request, **kwargs):
+            captured.append(request)
+            return httpx.Response(status_code=200, json={}, request=request)
+
+        unit = create_knowledge_unit(
+            domains=["api"],
+            insight=Insight(summary="No extensions", detail="D", action="A"),
+            extensions=extensions,
+        )
+        with patch.object(httpx.Client, "send", capturing_send):
+            c = Client(
+                addr="https://test-remote",
+                local_db_path=tmp_path / "test.db",
+                _resolver=static_resolver,
+            )
+            c._remote_propose(unit)
+            c.close()
+
+        assert len(captured) == 1
+        body = json.loads(captured[0].content)
+        assert "extensions" not in body
+
+    def test_drain_preserves_extensions(self, tmp_path: Path, static_resolver):
+        """drain() forwards extensions of locally stored units to POST /knowledge."""
+        extensions = {"impl:source": "local-cache"}
+        unit = create_knowledge_unit(
+            domains=["api"],
+            insight=Insight(summary="Drain extensions", detail="D", action="A"),
+            extensions=extensions,
+        )
+        c = Client(local_db_path=tmp_path / "test.db")
+        c._store.insert(unit)
+        c.close()
+
+        captured: list[httpx.Request] = []
+
+        def capturing_send(self, request, **kwargs):
+            captured.append(request)
+            return httpx.Response(status_code=200, json={}, request=request)
+
+        with patch.object(httpx.Client, "send", capturing_send):
+            c = Client(
+                addr="https://test-remote",
+                local_db_path=tmp_path / "test.db",
+                _resolver=static_resolver,
+            )
+            result = c.drain()
+            c.close()
+
+        assert result.pushed == 1
+        assert len(captured) == 1
+        body = json.loads(captured[0].content)
+        assert body["extensions"] == extensions
 
     def test_drain_keeps_local_unit_on_push_failure(self, tmp_path: Path, httpx_mock):
         """If drain fails to push a unit, it remains in local store."""
