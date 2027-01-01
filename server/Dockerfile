@@ -26,7 +26,7 @@ RUN pnpm build
 # --- Stage 2: Python backend with embedded frontend. ---
 
 # The test matrix covers up to Python 3.13, so the image does not run ahead of it.
-FROM python:3.13.18-slim
+FROM python:3.15.3-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends sqlite3 \
     && rm -rf /var/lib/apt/lists/*
